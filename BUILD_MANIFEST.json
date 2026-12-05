@@ -1,10 +1,10 @@
 {
-  "version": "0.1.0rc22",
+  "version": "0.1.0rc23",
   "files": {
     ".editorconfig": "b30cf08d90b1fdc4314241e4febe8479df48fe68b10e5b483fe7adcf67cf82a3",
     ".gitattributes": "2ff67fb8c7eae6f3192e6797d57157e825b130564a1addde11b810355271402d",
     ".gitignore": "815e01d85d9dba689245aa922d6a9587a4be608d382127a954a6e2ce15657d95",
-    "CHANGELOG.md": "bc5c3a7dccec0b8b165e8a45d88b2f0a70ae0a67a44011ef760b2af6e8c88e3c",
+    "CHANGELOG.md": "07af730ea04b3b4b5c11c56286f85a3cb9dc389d102d8318ffe8751d054fac5d",
     "CONTRIBUTING.md": "2a7b6635ae7dfe5bb2fbc1da0a0b8cb9cb7546537708d7bc0e5130fe17bc4c18",
     "LICENSE": "a0ee746064b06d09cab0768116ec265fd0d45261d4087c9ad2c698a07c7aac0e",
     "LICENSES/Apache-2.0.txt": "81e39b247f2bd6cb4561d593a9d549b8949ece1e5557b1865b9707a5e8818f5f",
@@ -14,7 +14,7 @@
     "LICENSES/THIRD_PARTY_MODIFICATIONS.md": "1bcb036ea8626253c15637f4bec4aed6eed2a638a7076ed0479692b5b96b195d",
     "LICENSES/TWO_STAGE_RUNTIME_NOTICE.md": "5159a87715573434157527f76e37ef79c758cd75041c0d75f16f95d7bb5b5152",
     "NOTICE": "c72cb6bc3f1e56241c2e7153fabbacb081357eb00c49a309de88c29247682f52",
-    "README.md": "7b80ff92a3931c8dbce4af0db7900ef8135e99c0c573e936925a4148efaff5ea",
+    "README.md": "aa249a42710021d6257b0b87bf2ed1e479efa7c011bfcff078a7da56b9a08c00",
     "__init__.py": "c958a1b18644b7d9ca4d19e6a312c6aa4afb94544c153a2057d2d63eaa7b3a37",
     "example_workflows/H3-Workbench-MixedModel.api.json": "b07ac732e951f847b466cec4f768d4355ba55a0b8f053686bcb7360eff4ef2e8",
     "example_workflows/H3-Workbench-MixedModel.json": "dc5549ce278544e15a21ad5aad84db282755428fb1c1e6c7f47eef21c65d1bb0",
@@ -24,7 +24,7 @@
     "example_workflows/H3-Workbench-QuickTest10.json": "4bd44ae731483ed51b3f77a814d030baded258ddc23da9921c7e2932062c0e3d",
     "package-lock.json": "f4c9664ecd0580517297b5d4a5ea6bbb4ddc981c36b4b35eb8984ac05aaea914",
     "package.json": "fe8989e09391b804f008badcf104bf82ebc7284c6838b60029cc58094a27fd2c",
-    "pyproject.toml": "385dfc66e8ee28f852f8871a1756da43ced7b0e8b9ec3b3d805b2fb0144b815c",
+    "pyproject.toml": "f84adcd98710743672fefb82a6237e295be7d1d50abb98a9d1720e0d8c15adae",
     "requirements.txt": "d508b54a20ec5a0c762968a786c2ce25c8d1130d1969e37da4ef96bbdbf7f1f1",
     "scripts/package_release.py": "53adc191cc08ec641d189b5bb132ab40b47de7e3e4149db623b28b32cde879a6",
     "tests/frontend/assets.test.mjs": "865b18b6afaaba78c399c2c7e068944d0711ffc952819ecadb8fcf67422b9685",
@@ -37,7 +37,7 @@
     "tests/test_workbench_optimizer.py": "b209328edf251769133a682d079ffbeab91756b2baafca4cd56e582ebe04326a",
     "tests/test_workbench_plan.py": "66614bee2258bf93404d6a1e0df909cf23bc185b4d8ecd84b5b6066a37d6b852",
     "tests/test_workbench_runtime.py": "f2e6f85bfd9858f17822a3833a6c31272d2cf669b02cafb68e783391419f0ff5",
-    "tests/test_workbench_t8_dispatch.py": "788b0d46635a9b2e11dc594c49c8e141248305550bb3eb334352b6e91237e045",
+    "tests/test_workbench_t8_dispatch.py": "5c559542c22c1fb590164ddf95a26f0b8d7d981c32ea5b66fa1f1536c31d4423",
     "vendor/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "vendor/av_runtime/__init__.py": "70f39ecd29ce68473ba565b7de98fdc6d5828877530547f5ccf56f0c040a17ae",
     "vendor/av_runtime/drift_control_av.py": "8c9d652afc58e136d3aa8f3458c1bba4119ad076a0f7551c04a9fea0f9d3db65",
@@ -72,9 +72,9 @@
     "workbench/mux.py": "262bf23de74be12285fbc9b54516219aec0be4cdd47f6281fa582252d7606880",
     "workbench/node.py": "f68686d53e5a7a90a1596cb9b7da07e461f0384d4c112ddd128aab7a74b0d837",
     "workbench/project.py": "60c85f6c85d2d6e0be4939356e4c48066c1589235b26e8e9e6c99c2f6bf6d53a",
-    "workbench/prompt_optimizer.py": "47cad30aefe339eb91aae200afd4e9dbc84ddd9f5042fc42aeb13716da01b694",
-    "workbench/t8_adapter.py": "31d991ccdb1655d91b17968469fed8ceb8385f01c13d13bfa347253ba5ea566d",
-    "workbench/t8_graph.py": "3c807861c233275394500f50b8d0df6fc4bab27adc6f00c991c53613a3552d85",
+    "workbench/prompt_optimizer.py": "9cecf3d055c70528c269d4de6760f78bccfefb263d6d4630667d79b257aed17c",
+    "workbench/t8_adapter.py": "41a70e79eae49686303ccd65eae4cd5dfc24ccaf08eab55dcf7de808bac36e69",
+    "workbench/t8_graph.py": "fb81df4ce1ff4a2beb2eed66688f72f8c06f731a552cc311978b7b8a539d6c2b",
     "workbench/t8_media.py": "832056f572360c034253622e00600ba5740eaec6271639cb795b48363b33fc44"
   }
 }

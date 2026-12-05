@@ -37,7 +37,8 @@ class GraphTests(unittest.TestCase):
         self.assertNotIn('reference_images.reference_image_0', config)
         self.assertEqual(config['provider_config'], ['provider', 0])
         self.assertEqual(config['storyboard_director_config'], ['storyboard', 0])
-        self.assertEqual(config['duration_seconds'], 8)
+        self.assertNotIn('duration_seconds', config)
+        self.assertNotIn('task_type', config)
         self.assertEqual(payload['extra_data'], saved)
         self.assertEqual(prompt['workshop']['inputs']['prompt_optimizer'], ['workshop:t8-dispatch', 0])
 
@@ -125,7 +126,7 @@ class NativeT8Tests(unittest.TestCase):
         original = copy.deepcopy(descriptor); calls = []
         def native_call(**kwargs):
             calls.append(kwargs); return io.NodeOutput('native output')
-        segment = {'compiled_prompt':'原文 <Picture 1>。', 'reference_map':[]}
+        segment = {'compiled_prompt':'原文 <Picture 1>。', 'reference_map':[], 'frames':192}
         with patch.dict(nodes.NODE_CLASS_MAPPINGS, {graph.ENHANCER:self.native}), \
              patch.object(self.native, 'execute', side_effect=native_call), \
              patch('h3_workbench_test.workbench.t8_media.segment_media', return_value={'reference_images':{'reference_image_0':'image'},'reference_videos':None}), \
@@ -170,7 +171,7 @@ class NativeT8Tests(unittest.TestCase):
         descriptor={'schema_version':graph.SCHEMA,'inputs':{
             'api_mode':self.m.LOCAL_QWEN_API_MODE,'task_type':self.m.TASK_TYPE_LABELS['Ref2VA'],
             'local_context_size':32768,'local_max_tokens':4096}}
-        segment={'compiled_prompt':'<Picture 1> 与 <Picture 2> 平静站立。','reference_map':[]}
+        segment={'compiled_prompt':'<Picture 1> 与 <Picture 2> 平静站立。','reference_map':[], 'frames':39}
         external={'ref_images':{'image_0':torch.zeros(1,32,32,3),'image_1':torch.ones(1,32,32,3)}}
         with patch.dict(nodes.NODE_CLASS_MAPPINGS,{graph.ENHANCER:self.native}), \
              patch.object(self.m,'LocalQwenProvider',Provider), \
@@ -183,6 +184,9 @@ class NativeT8Tests(unittest.TestCase):
         images=[part for part in parts if part.get('type')=='image_url']
         self.assertEqual(len(images),2)
         self.assertNotEqual(images[0]['image_url'],images[1]['image_url'])
+        request=json.dumps(captured[1],ensure_ascii=False)
+        self.assertIn('Target duration: 2.00 seconds',request)
+        self.assertIn('exact_duration_seconds=1.625000000',request)
         self.assertIn('人物平静站立',output)
 
     def test_queue_collector_schema_matches_native_controls_and_config_links(self):
@@ -190,9 +194,60 @@ class NativeT8Tests(unittest.TestCase):
         with patch.dict(nodes.NODE_CLASS_MAPPINGS, {graph.ENHANCER:self.native}):
             schema = graph.T8DispatchConfig.INPUT_TYPES()
         self.assertNotIn('prompt', schema['required'])
+        self.assertNotIn('task_type', schema['required'])
+        self.assertNotIn('duration_seconds', schema['required'])
         self.assertIn('rewrite_mode', schema['required'])
         self.assertIn('provider_config', schema['optional'])
         self.assertNotIn('reference_images', schema['optional'])
+
+    def test_mixed_segments_route_from_actual_media_and_own_frame_counts(self):
+        import nodes
+        import torch
+        from comfy_api.latest import io
+        from h3_workbench_test.workbench.prompt_optimizer import PromptOptimizer
+        inputs={'task_type':self.m.TASK_TYPE_LABELS['Ref2VA'],'duration_seconds':99,
+                'relay_duration_seconds':99,'api_mode':self.m.LOCAL_QWEN_API_MODE,
+                'reference_context':'User context','output_language':'English','rewrite_mode':'strict'}
+        config={'schema_version':graph.SCHEMA,'inputs':inputs}
+        original=copy.deepcopy(config);calls=[]
+        def native_call(**values):calls.append(values);return io.NodeOutput('Native output')
+        segments=[{'id':f's{i}','index':i,'frames':frames,'compiled_prompt':f'Original {i}','reference_map':[]}
+                  for i,frames in enumerate([192,39,73,192])]
+        external=[None,{'ref_images':{'image_0':torch.ones(1,16,16,3)}},
+                  {'ref_videos':{'video_0':torch.zeros(5,16,16,3)}},None]
+        with patch.dict(nodes.NODE_CLASS_MAPPINGS,{graph.ENHANCER:self.native}), \
+             patch.object(self.native,'execute',side_effect=native_call), \
+             patch.object(importlib.import_module(self.m.__package__+'.local_qwen_provider').LOCAL_QWEN_MANAGER,'release') as release:
+            service=PromptOptimizer(config,lambda:None,lambda message:None)
+            try:
+                for s,refs in zip(segments,external):service.optimize(s,external=refs)
+            finally:service.close()
+            release.assert_called_once()
+        self.assertEqual([c['task_type'] for c in calls],['T2VA','Ref2VA','Ref2VA','T2VA'])
+        self.assertEqual([c['duration_seconds'] for c in calls],[8,2,4,8])
+        self.assertEqual([c['prompt'] for c in calls],[s['compiled_prompt'] for s in segments])
+        self.assertEqual(calls[0]['reference_context'],'User context')
+        self.assertIn('exact_duration_seconds=1.625000000',calls[1]['reference_context'])
+        self.assertTrue(calls[1]['reference_context'].startswith('User context\n'))
+        self.assertIsNone(calls[3]['reference_images']);self.assertIsNone(calls[3]['reference_videos'])
+        self.assertEqual([c['output_language'] for c in calls],['English']*4)
+        self.assertEqual(service.records[1]['dispatch']['exact_duration_seconds'],39/24)
+        self.assertEqual(service.records[1]['dispatch']['t8_duration_seconds'],2)
+        self.assertEqual(config,original)
+
+    def test_explicit_native_relay_mode_gets_exact_segment_duration(self):
+        import nodes
+        from comfy_api.latest import io
+        config={'schema_version':graph.SCHEMA,'inputs':{'relay_mode':self.m.RELAY,
+                'api_mode':self.m.OPENAI_API_MODE,'relay_duration_seconds':99}}
+        with patch.dict(nodes.NODE_CLASS_MAPPINGS,{graph.ENHANCER:self.native}), \
+             patch.object(self.native,'execute',return_value=io.NodeOutput('native')) as execute:
+            backend=adapter.T8Backend(config,lambda:None)
+            try:backend.enhance({'frames':39,'compiled_prompt':'Original','reference_map':[]})
+            finally:backend.close()
+        self.assertEqual(execute.call_args.kwargs['relay_duration_seconds'],1.625)
+        self.assertEqual(backend.last_dispatch['t8_duration_seconds'],1.625)
+        self.assertEqual(execute.call_args.kwargs['relay_mode'],self.m.RELAY)
 
     def test_real_comfy_executor_dispatches_each_segment_without_running_t8_canvas_draft(self):
         import execution

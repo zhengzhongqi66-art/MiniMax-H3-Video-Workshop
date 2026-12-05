@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import copy
 import importlib
+import math
 import sys
 import threading
 import uuid
@@ -41,6 +42,7 @@ class T8Backend:
         self.closed = False
         self.local_started = False
         self.owned = False
+        self.last_dispatch = None
         self.legacy = config['schema_version'] != SCHEMA
         self.inputs = defaults(self.cls)
         if self.legacy:
@@ -74,9 +76,20 @@ class T8Backend:
         values.update(segment_media(project, segment, external))
         values['first_frame'] = values['last_frame'] = None
         values['prompt'] = segment['compiled_prompt']
-        if self.legacy:
-            # Old config-only graphs have no authoring controls; use the original node's task defaults.
-            values['task_type'] = 'Ref2VA' if values['reference_images'] or values['reference_videos'] else 'T2VA'
+        # Segment routing belongs to the Workshop, independent of the T8 canvas draft.
+        values['task_type'] = 'Ref2VA' if values['reference_images'] or values['reference_videos'] else 'T2VA'
+        frames = int(segment['frames'])
+        seconds = frames / 24
+        # Native Normal enhancement casts duration to int; never silently truncate the segment.
+        values['duration_seconds'] = math.ceil(seconds)
+        values['relay_duration_seconds'] = seconds
+        if frames % 24 and values.get('relay_mode') != self.module.RELAY:
+            context = values.get('reference_context', '')
+            timing = f'Workbench timing metadata: frame_count={frames}; fps=24; exact_duration_seconds={seconds:.9f}.'
+            values['reference_context'] = context + ('\n' if context else '') + timing
+        self.last_dispatch = {'task_type': values['task_type'], 'frames': frames, 'fps': 24,
+                              'exact_duration_seconds': seconds,
+                              't8_duration_seconds': seconds if values.get('relay_mode') == self.module.RELAY else values['duration_seconds']}
         # Runtime isolation only: never restore another segment's previous paid result.
         values['recovery_slot'] = 'h3wb-' + uuid.uuid4().hex
         values['recovery_action'] = self.module.RECOVERY_ACTION_NORMAL

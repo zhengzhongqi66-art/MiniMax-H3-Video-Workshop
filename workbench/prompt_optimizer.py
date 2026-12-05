@@ -41,6 +41,8 @@ class PromptOptimizer:
         result['compiled_prompt'] = result['prompt'] = text
         self.records.append({'segment_id': segment['id'], 'index': segment['index'],
                              'source': source, 'text': text, 'engine': 'T8-native'})
+        if getattr(self.backend, 'last_dispatch', None) is not None:
+            self.records[-1]['dispatch'] = dict(self.backend.last_dispatch)
         return result
 
     def close(self):

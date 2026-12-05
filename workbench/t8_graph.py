@@ -5,7 +5,8 @@ import json
 ENHANCER = 'MiniMaxH3PromptEnhancerT8'
 ADAPTER = 'H3WorkbenchT8DispatchConfig'
 SCHEMA = 'h3wb-t8-enhancer/v1'
-MANAGED = {'prompt', 'first_frame', 'last_frame', 'reference_images', 'reference_videos'}
+MANAGED = {'prompt', 'first_frame', 'last_frame', 'reference_images', 'reference_videos',
+           'task_type', 'duration_seconds', 'relay_duration_seconds'}
 
 
 def managed(name):
