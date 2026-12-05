@@ -238,7 +238,7 @@ class ExecutorTests(unittest.TestCase):
         with patch.object(t8_adapter,'T8Backend',side_effect=AssertionError('must remain optional')):
             self.run_project()
         self.p['settings']['prompt_optimization']=True
-        with patch.object(t8_adapter,'T8Backend',return_value=FakeBackend('invalid')):
+        with patch.object(t8_adapter,'T8Backend',return_value=FakeBackend('')):
             before=self.calls
             with self.assertRaisesRegex(ValueError,'片段 1'):self.run_project(prompt_optimizer=CONFIG)
             self.assertEqual(self.calls,before)
@@ -306,7 +306,7 @@ class ExecutorTests(unittest.TestCase):
         from test_workbench_optimizer import FakeBackend,CONFIG,native
         backend=FakeBackend();self.p['settings']['prompt_optimization']=True
         self.p['segments'][1]['prompt']='Different scene'
-        outputs=iter([native(),'invalid'])
+        outputs=iter([native(),''])
         backend.complete=lambda messages:next(outputs)
         with patch.object(t8_adapter,'T8Backend',return_value=backend):
             with self.assertRaisesRegex(ValueError,'片段 2'):self.run_project(prompt_optimizer=CONFIG)

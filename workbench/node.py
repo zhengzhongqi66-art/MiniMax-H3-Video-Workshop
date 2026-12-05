@@ -20,7 +20,7 @@ class H3DirectorWorkbench:
                             'project_data':('STRING',{'multiline':True,'default':json.dumps(default_project(),ensure_ascii=False)})},
                 'optional':{'r2v_groups':('MMX_DIR_GROUP',),'selflift':('MMX_DIR_SELFLIFT',),
                             'sampler':('SAMPLER',),'sigmas':('SIGMAS',),
-                            'prompt_optimizer':('T8_LLM_PROVIDER_CONFIG',{'lazy':True})},
+                            'prompt_optimizer':('STRING,T8_LLM_PROVIDER_CONFIG',{'lazy':True})},
                 'hidden':{'prompt':'PROMPT','unique_id':'UNIQUE_ID','extra_pnginfo':'EXTRA_PNGINFO'}}
 
     @classmethod

@@ -1,8 +1,8 @@
 {
   "id": "ad4301b3-9dc0-4a04-8968-e4e9d49313f7",
   "revision": 0,
-  "last_node_id": 15,
-  "last_link_id": 16,
+  "last_node_id": 16,
+  "last_link_id": 17,
   "nodes": [
     {
       "id": 1,
@@ -537,7 +537,7 @@
         {
           "name": "prompt_optimizer",
           "shape": 7,
-          "type": "T8_LLM_PROVIDER_CONFIG",
+          "type": "STRING,T8_LLM_PROVIDER_CONFIG",
           "link": 16
         }
       ],
@@ -690,7 +690,7 @@
       "id": 15,
       "type": "T8LLMProviderConfig",
       "pos": [
-        950,
+        500,
         1100
       ],
       "size": [
@@ -1178,7 +1178,7 @@
           "pos": null,
           "slot_index": null,
           "links": [
-            16
+            17
           ]
         }
       ],
@@ -1192,7 +1192,7 @@
         "Qwen3.8-27B-Q4_K_M.gguf",
         "AUTO（自动匹配）",
         32768,
-        16384,
+        4096,
         "关闭（推荐，速度优先）",
         "medium",
         2,
@@ -1221,7 +1221,7 @@
         "local_model": "Qwen3.8-27B-Q4_K_M.gguf",
         "local_mmproj": "AUTO（自动匹配）",
         "local_context_size": 32768,
-        "local_max_tokens": 16384,
+        "local_max_tokens": 4096,
         "local_think_mode": "关闭（推荐，速度优先）",
         "local_reasoning_effort": "medium",
         "local_video_sample_fps": 2,
@@ -1245,6 +1245,1069 @@
         "strata_allow_private_network": false
       },
       "title": "T8 共享配置｜先填写渠道、模型及本地凭据别名"
+    },
+    {
+      "id": 16,
+      "type": "MiniMaxH3PromptEnhancerT8",
+      "pos": [
+        950,
+        60
+      ],
+      "size": [
+        431.220703125,
+        1390
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "showAdvanced": null,
+      "inputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "first_frame",
+          "locked": null,
+          "name": "first_frame",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "last_frame",
+          "locked": null,
+          "name": "last_frame",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "reference_image_0",
+          "locked": null,
+          "name": "reference_images.reference_image_0",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "IMAGE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "reference_video_0",
+          "locked": null,
+          "name": "reference_videos.reference_video_0",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "VIDEO",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "API Key",
+          "locked": null,
+          "name": "api_key",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "表演导演配置（可选）",
+          "locked": null,
+          "name": "performance_director_config",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_PERFORMANCE_DIRECTOR_CONFIG",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "共享 LLM 渠道配置（可选）",
+          "locked": null,
+          "name": "provider_config",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_LLM_PROVIDER_CONFIG",
+          "pos": null,
+          "link": 17
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "角色表演圣经（可选）",
+          "locked": null,
+          "name": "character_performance_bible",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_CHARACTER_PERFORMANCE_BIBLE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "战斗运镜配置（可选） / Combat camera",
+          "locked": null,
+          "name": "combat_camera_config",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_COMBAT_CAMERA_CONFIG",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "语音／字幕参考（可选） / Speech reference",
+          "locked": null,
+          "name": "speech_reference",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_SPEECH_REFERENCE",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "分镜强化（可选·实验） / Storyboard director",
+          "locked": null,
+          "name": "storyboard_director_config",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_STORYBOARD_DIRECTOR_CONFIG",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "空间标记增强（可选·实验） / Visual marker",
+          "locked": null,
+          "name": "visual_marker_config",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_H3_VISUAL_MARKER_CONFIG",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "色彩风格（可选） / Color style",
+          "locked": null,
+          "name": "color_style_config",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_COLOR_STYLE_CONFIG",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "导演风格（可选） / Creator style",
+          "locked": null,
+          "name": "creator_style_config",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "T8_CREATOR_STYLE_CONFIG",
+          "pos": null,
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "视频创意 / 提示词（必填）",
+          "locked": null,
+          "name": "prompt",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "widget": {
+            "name": "prompt"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "生成类型",
+          "locked": null,
+          "name": "task_type",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "task_type"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "目标时长（秒）",
+          "locked": null,
+          "name": "duration_seconds",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "INT",
+          "widget": {
+            "name": "duration_seconds"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "镜头数量",
+          "locked": null,
+          "name": "shot_count",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "shot_count"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "改写模式",
+          "locked": null,
+          "name": "rewrite_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "rewrite_mode"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "目标长度（0=自动）",
+          "locked": null,
+          "name": "description_word_target",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "INT",
+          "widget": {
+            "name": "description_word_target"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "输出语言",
+          "locked": null,
+          "name": "output_language",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "output_language"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "提示词模式",
+          "locked": null,
+          "name": "prompt_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "prompt_mode"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "官方 Skill 协议",
+          "locked": null,
+          "name": "official_skill_profile",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "official_skill_profile"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "MiniMax 官方创意预设",
+          "locked": null,
+          "name": "creative_preset",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "creative_preset"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "非官方模板（案例 / 社区 Skill）",
+          "locked": null,
+          "name": "case_template",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "case_template"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "API 模式",
+          "locked": null,
+          "name": "api_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "api_mode"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "AI工坊模型",
+          "locked": null,
+          "name": "ai_workshop_model",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "COMBO",
+          "widget": {
+            "name": "ai_workshop_model"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "参考素材补充（可选）",
+          "locked": null,
+          "name": "reference_context",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "reference_context"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "硬性要求（可选）",
+          "locked": null,
+          "name": "constraints",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "constraints"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "参考模板（参考模式必填）",
+          "locked": null,
+          "name": "reference_template",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "reference_template"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "自定义模型 ID",
+          "locked": null,
+          "name": "custom_model",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "custom_model"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "OpenAI兼容 Base URL",
+          "locked": null,
+          "name": "openai_base_url",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "openai_base_url"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "OpenAI 视频素材 URL（可选）",
+          "locked": null,
+          "name": "openai_video_urls",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "openai_video_urls"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "随机种子",
+          "locked": null,
+          "name": "seed",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "seed"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地 GGUF 主模型",
+          "locked": null,
+          "name": "local_model",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_model"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地视觉投影器",
+          "locked": null,
+          "name": "local_mmproj",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_mmproj"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地上下文 Token",
+          "locked": null,
+          "name": "local_context_size",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "local_context_size"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地单次生成 Token（含思考）",
+          "locked": null,
+          "name": "local_max_tokens",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "local_max_tokens"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地思考模式",
+          "locked": null,
+          "name": "local_think_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_think_mode"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地推理强度",
+          "locked": null,
+          "name": "local_reasoning_effort",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_reasoning_effort"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地视频采样率（帧/秒）",
+          "locked": null,
+          "name": "local_video_sample_fps",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "FLOAT",
+          "widget": {
+            "name": "local_video_sample_fps"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地模型卸载策略",
+          "locked": null,
+          "name": "local_unload_policy",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_unload_policy"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "本地加载前显存策略",
+          "locked": null,
+          "name": "local_comfy_memory_policy",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "local_comfy_memory_policy"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "恢复槽（内部）",
+          "locked": null,
+          "name": "recovery_slot",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "recovery_slot"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "恢复动作（内部）",
+          "locked": null,
+          "name": "recovery_action",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "recovery_action"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "输出模式 / Output mode",
+          "locked": null,
+          "name": "relay_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "relay_mode"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Relay 事件数（0=自动；非镜头数）",
+          "locked": null,
+          "name": "relay_event_count",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "INT",
+          "widget": {
+            "name": "relay_event_count"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Relay 精确秒数（0=沿用目标时长）",
+          "locked": null,
+          "name": "relay_duration_seconds",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "FLOAT",
+          "widget": {
+            "name": "relay_duration_seconds"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "Relay 指定时间（选填）",
+          "locked": null,
+          "name": "relay_time_ranges",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "STRING",
+          "widget": {
+            "name": "relay_time_ranges"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "定向创作 Skill（T8，非官方） / Directional Skill",
+          "locked": null,
+          "name": "director_skill",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "director_skill"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "输出质量流程 / Quality",
+          "locked": null,
+          "name": "quality_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "quality_mode"
+          },
+          "link": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "动作编排 / Creation",
+          "locked": null,
+          "name": "creation_mode",
+          "nameLocked": null,
+          "removable": null,
+          "shape": 7,
+          "type": "COMBO",
+          "widget": {
+            "name": "creation_mode"
+          },
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "增强提示词",
+          "locked": null,
+          "name": "enhanced_prompt",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": [
+            16
+          ]
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "global_prompt",
+          "locked": null,
+          "name": "global_prompt",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "local_prompts",
+          "locked": null,
+          "name": "local_prompts",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "time_ranges",
+          "locked": null,
+          "name": "time_ranges",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "relay_length",
+          "locked": null,
+          "name": "relay_length",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "INT",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        },
+        {
+          "color_off": null,
+          "color_on": null,
+          "dir": null,
+          "label": null,
+          "localized_name": "relay_report",
+          "locked": null,
+          "name": "relay_report",
+          "nameLocked": null,
+          "removable": null,
+          "shape": null,
+          "type": "STRING",
+          "pos": null,
+          "slot_index": null,
+          "links": null
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "MiniMaxH3PromptEnhancerT8",
+        "t8_completion_recovery_slot": "t8-74c97cc7-9ca4-4561-8c86-02fa1c8c5195",
+        "t8_openai_provider_state": {
+          "base_url": "",
+          "model_id": ""
+        }
+      },
+      "widgets_values": [
+        "",
+        "C",
+        8,
+        "AUTO（系统自动判断）",
+        "balanced",
+        0,
+        "中文",
+        "官方增强",
+        "现有兼容（保留中英文）",
+        "无（仅核心规则）",
+        "无（不使用 T8 案例）",
+        "贞贞平价小屋（推荐）",
+        "gemini-3.5-flash",
+        "",
+        "",
+        "",
+        null,
+        "",
+        "",
+        "",
+        0,
+        "randomize",
+        "Qwen3.8-27B-Q4_K_M.gguf",
+        "AUTO（自动匹配）",
+        32768,
+        16384,
+        "关闭（推荐，速度优先）",
+        "medium",
+        2,
+        "执行后卸载（推荐）",
+        "AUTO（显存不足时释放）",
+        "普通增强 / Normal",
+        0,
+        0,
+        "",
+        "none",
+        "保持原样 / Off",
+        "原有编排 / Original"
+      ],
+      "widgets_values_named": {
+        "prompt": "",
+        "task_type": "C",
+        "duration_seconds": 8,
+        "shot_count": "AUTO（系统自动判断）",
+        "rewrite_mode": "balanced",
+        "description_word_target": 0,
+        "output_language": "中文",
+        "prompt_mode": "官方增强",
+        "official_skill_profile": "现有兼容（保留中英文）",
+        "creative_preset": "无（仅核心规则）",
+        "case_template": "无（不使用 T8 案例）",
+        "api_mode": "贞贞平价小屋（推荐）",
+        "ai_workshop_model": "gemini-3.5-flash",
+        "custom_model": "",
+        "reference_context": "",
+        "constraints": "",
+        "api_key": null,
+        "reference_template": "",
+        "openai_base_url": "",
+        "openai_video_urls": "",
+        "seed": 0,
+        "control_after_generate": "randomize",
+        "local_model": "Qwen3.8-27B-Q4_K_M.gguf",
+        "local_mmproj": "AUTO（自动匹配）",
+        "local_context_size": 32768,
+        "local_max_tokens": 16384,
+        "local_think_mode": "关闭（推荐，速度优先）",
+        "local_reasoning_effort": "medium",
+        "local_video_sample_fps": 2,
+        "local_unload_policy": "执行后卸载（推荐）",
+        "local_comfy_memory_policy": "AUTO（显存不足时释放）",
+        "relay_mode": "普通增强 / Normal",
+        "relay_event_count": 0,
+        "relay_duration_seconds": 0,
+        "relay_time_ranges": "",
+        "director_skill": "none",
+        "quality_mode": "保持原样 / Off",
+        "creation_mode": "原有编排 / Original"
+      },
+      "title": "T8 完整提示词增强器"
     }
   ],
   "links": [
@@ -1370,10 +2433,18 @@
     ],
     [
       16,
-      15,
+      16,
       0,
       12,
       8,
+      "STRING"
+    ],
+    [
+      17,
+      15,
+      0,
+      16,
+      6,
       "T8_LLM_PROVIDER_CONFIG"
     ]
   ],

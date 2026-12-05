@@ -66,3 +66,22 @@ test('export preserves shared providers and supports flattened subgraph node IDs
  graph['20']={class_type:'OtherConsumer',inputs:{config:['15',0]}};
  gateOptimizerPrompt(graph);assert.ok(graph['15']);
 });
+
+test('full T8 and its provider follow the existing switch, including shared consumers',()=>{
+ const f=fixture(),w=f.workshop(2);
+ f.provider.outputs[0].links=[];f.graph.links.clear();
+ const t8={id:3,type:'MiniMaxH3PromptEnhancerT8',mode:0,properties:{},inputs:[{name:'provider_config'}],outputs:[{links:[]}]};
+ f.graph._nodes.push(t8);f.connect(f.provider,t8);f.connect(t8,w.n);
+ syncOptimizerGate(f.graph);assert.equal(t8.mode,2);assert.equal(f.provider.mode,2);
+ w.state.enabled=true;syncOptimizerGate(f.graph);assert.equal(t8.mode,0);assert.equal(f.provider.mode,0);
+ w.state.enabled=false;
+ const other={id:4,type:'PreviewText',inputs:[{name:'text'}]};f.graph._nodes.push(other);f.connect(t8,other);
+ syncOptimizerGate(f.graph);assert.equal(t8.mode,0);assert.equal(f.provider.mode,0);
+});
+
+test('off export removes an unused full enhancer and preserves other T8 uses',()=>{
+ const graph={'12':entry(false),'15':{class_type:'MiniMaxH3PromptEnhancerT8',inputs:{provider_config:['16',0]}},'16':{class_type:'T8LLMProviderConfig',inputs:{}}};
+ gateOptimizerPrompt(graph);assert.equal(graph['15'],undefined);assert.equal(graph['12'].inputs.prompt_optimizer,undefined);
+ const shared={'12':entry(false),'15':{class_type:'MiniMaxH3PromptEnhancerT8',inputs:{}},'17':{class_type:'Preview',inputs:{text:['15',0]}}};
+ gateOptimizerPrompt(shared);assert.ok(shared['15']);
+});
