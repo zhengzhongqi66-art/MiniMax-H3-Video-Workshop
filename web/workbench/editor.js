@@ -24,11 +24,19 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  let project=viewProject(initial),selected=project.ui?.selected||0,unit=project.ui?.unit||'seconds',view=project.ui?.view||'tabs';
  let zoom=timelineZoom(project.ui?.timeline_zoom);
  let status='草稿',error=false,upscalers=[],samplers=[],schedulers=[],lastReport=null;let detailsOpen=false;
+ const optimizedPrompts=new Map(),optimizedOpen=new Set();
  let saveTimer=null,disposed=false,dragCleanup=null,mentions=null,promptEditor=null;
  const asset=id=>project.assets.find(a=>a.id===id),seg=()=>project.segments[selected];
  const st=()=>project.settings;
  const label=a=>libraryName(project,a);
  const localLabel=a=>segmentName(project,seg(),a);
+ function storeOptimized(report){
+   if(report.project_id&&report.project_id!==project.id)return false;
+   for(const item of report.prompt_optimization||[]){
+     if(typeof item.text==='string'&&item.text.trim()&&project.segments.some(s=>s.id===item.segment_id))optimizedPrompts.set(item.segment_id,item.text);
+   }
+   return true;
+ }
  function flush(){if(saveTimer===null)return;clearTimeout(saveTimer);saveTimer=null;if(!disposed)persist(project);}
  function save(){project.ui={...project.ui,selected,unit,view,timeline_zoom:zoom};project.settings.selected_segment=seg().id;clearTimeout(saveTimer);saveTimer=setTimeout(flush,500);}
  function drawTimeline(previousZoom=zoom){
@@ -77,6 +85,11 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  function validate(){const issue=audioSourceIssue(project)||(st().prompt_optimization&&!connected('prompt_optimizer')?'请连接 T8 LLM Provider Config 到 prompt_optimizer，或关闭提示词优化。':'');if(issue){message(issue,true);throw Error(issue);}return true;}
  function render(){
    const scrollTop=root.scrollTop,scrollLeft=root.scrollLeft;
+   const previousPreview=root.querySelector('[data-optimized-result]');
+   if(previousPreview?.dataset.optimizedProject===project.id){
+     if(previousPreview.open)optimizedOpen.add(previousPreview.dataset.optimizedSegment);
+     else optimizedOpen.delete(previousPreview.dataset.optimizedSegment);
+   }
    const oldDetails=new Map([...root.querySelectorAll('details')].map(d=>[d.querySelector('summary')?.textContent,d.open]));
    detailsOpen=root.querySelector('[data-advanced]')?.open??detailsOpen;
    selected=Math.min(selected,project.segments.length-1);const s=seg(),current=st(),audio=project.audio;
@@ -88,6 +101,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
    const fmt=n=>unit==='frames'?n+' 帧':(n/24).toFixed(n%24?3:0)+' 秒';
    const mask=audio.mode!=='generate'||project.segments.some((x,i)=>(i&&x.context)||x.sound==='mute'||x.assignments.some(r=>r.mode!=='edit'));
    const tilesDisabled=mask||!current.selflift||lift;
+   const optimized=optimizedPrompts.get(s.id);
    updateDOM(root,`<div class="h3wb-content">
     <section class="library-panel" data-upload-zone aria-label="素材上传区"><div class="row spread"><span>素材库</span><div class="row"><button data-action="upload">＋ 上传素材</button><button data-action="import">导入项目</button><button data-action="export">导出项目</button></div></div>
     <div class="library">${['image','video','audio'].map((kind,i)=>`<section class="bin" data-kind="${kind}"><div class="muted">${['图片','视频','音频'][i]} · ${project.assets.filter(a=>a.kind===kind).length}</div><div class="bin-items">${project.assets.filter(a=>a.kind===kind).map(a=>{
@@ -102,6 +116,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
     <div class="composer" data-segment-materials><div class="row spread"><span class="muted">本段素材</span><div class="row"><label>参考图尺寸 <select data-field="settings.ref_image_size" ${groups?'disabled':''}>${option('match','match',current.ref_image_size)}${option('max','max',current.ref_image_size)}</select></label><button data-action="remove-segment" ${groups||project.segments.length<2?'disabled':''}>删除本段</button></div></div>
       <div class="assigned" data-drop>${s.assignments.map(r=>asset(r.asset_id)).filter(Boolean).map(a=>`<span class="chip" draggable="${!groups}" data-origin="segment" data-asset="${escape(a.id)}"><button data-action="mention" data-id="${escape(a.id)}">${a.kind==='image'?`<img class="reference-thumb" src="${escape(viewURL(a.file))}" alt="${escape(localLabel(a))}" draggable="false" loading="lazy">`:a.kind==='video'?`<video class="reference-thumb" src="${escape(viewURL(a.file))}" muted draggable="false" preload="metadata"></video>`:'<span class="reference-thumb">♫</span>'}<span>${escape(localLabel(a))}</span><small>${escape(referenceBadge(project,s,a))}</small></button><button class="ref-remove asset-remove" type="button" draggable="false" data-action="unassign" data-id="${escape(a.id)}" ${groups?'disabled':''} aria-label="移除本段素材">×</button></span>`).join('')||'<span class="muted">从素材库拖到这整块区域即可加入本段</span>'}</div>
       <div class="prompt-wrap"><div class="row spread"><span class="muted">本段描述</span>${check('prompt_optimization','提示词优化')}</div>${current.prompt_optimization?`<div class="hint" data-optimizer-status>${connected('prompt_optimizer')?'已连接提示词优化':'请将 T8 LLM Provider Config 连接到 prompt_optimizer'}</div>`:''}<div data-rich-prompt tabindex="0" class="prompt-editor" contenteditable="${!groups}" role="textbox" aria-label="本段描述" aria-multiline="true" data-placeholder="描述这一段发生什么，输入 @ 选择参考素材"></div><textarea data-prompt hidden tabindex="-1" aria-hidden="true" ${groups?'disabled':''}>${escape(displayPrompt())}</textarea></div>
+      ${optimized?`<details class="optimized-result" data-optimized-result data-optimized-project="${escape(project.id)}" data-optimized-segment="${escape(s.id)}" ${optimizedOpen.has(s.id)?'open':''}><summary>查看优化提示词<span class="muted"> · 上次运行</span></summary><pre data-optimized-text tabindex="0">${escape(optimized)}</pre></details>`:''}
       <div class="row spread composer-footer"><div class="row"><span>本段${unit==='frames'?'帧数':'秒数'}</span><input data-duration type="number" min="${unit==='frames'?5:.2}" step="${unit==='frames'?17:.1}" value="${unit==='frames'?s.frames:(s.frames/24).toFixed(3)}" ${groups?'disabled':''}><span class="muted">实际 ${s.frames} 帧 · ${(s.frames/24).toFixed(3)} 秒</span></div><label>比例 <select data-ratio>${option('custom','自定义',size.custom?'custom':size.ratio)}${[['1:1','1:1（方形）'],['2:3','2:3（竖版照片）'],['3:2','3:2（横版照片）'],['3:4','3:4（竖版标准）'],['4:3','4:3（标准）'],['9:16','9:16（竖屏）'],['16:9','16:9（宽屏）'],['21:9','21:9（超宽）']].map(([r,label])=>option(r,label,size.custom?'custom':size.ratio)).join('')}</select></label><label>百万像素 <input data-mp type="number" value="${Number(size.mp.toFixed(4))}" min=".1" max="16" step=".1" autocomplete="off" inputmode="decimal" title="MP×1024²，宽高按32对齐；建议0.4、0.6、0.8、0.9、1.0、1.2"></label><label>声音方式 <select data-field="audio.mode">${option('generate','生成声音',soundMode)}${option('original','锁定原音',soundMode)}${option('mute','静音',soundMode)}${soundMode==='segment-muted'?option('segment-muted','本段静音（旧设置）',soundMode):''}</select></label></div><div class="size-readout muted" data-output-size>全片 ${current.width} × ${current.height}${size.custom?' · 自定义':''} · 24fps</div>
       ${audio.mode==='original'?`<div class="shared-audio" data-shared-audio><div class="row"><span class="badge">全片共用</span><label>锁定来源 <select data-field="audio.master">${option('',hasVideoSoundtrack(project)?'参考视频原声时间线':'请选择锁定来源…',audio.master)}${project.assets.filter(a=>a.kind==='audio'||(a.kind==='video'&&a.has_audio)).map(a=>option(a.id,label(a),audio.master)).join('')}</select></label><label>源入点（秒）${input('audio.source_in',audio.source_in,'number','min="0" step=".001"')}</label></div><div class="hint">各段按全片时间自动取音，新增片段继承；不会逐段从零播放。段内音频素材仍作为普通参考。</div>${soundIssue?`<div class="error" role="alert">${escape(soundIssue)}</div>`:''}</div>`:''}
     </div>
@@ -116,7 +131,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
     </details>
     <div class="footer row spread"><span class="status ${error?'error':''}" data-status aria-live="polite">${escape(status)}</span><label>范围 <select data-field="settings.run_scope">${option('all','全部片段',current.run_scope)}${option('current','重跑当前片段',current.run_scope)}</select></label><button class="primary" data-action="generate">生成</button></div>
     </div>`);
-   root.querySelectorAll('details').forEach(d=>{const key=d.querySelector('summary')?.textContent;if(oldDetails.has(key)&&d.open!==oldDetails.get(key))d.open=oldDetails.get(key);});
+   root.querySelectorAll('details:not([data-optimized-result])').forEach(d=>{const key=d.querySelector('summary')?.textContent;if(oldDetails.has(key)&&d.open!==oldDetails.get(key))d.open=oldDetails.get(key);});
    if(lift){root.querySelectorAll('[data-field^="settings."]').forEach(el=>{if(['selflift','low_steps','lowres_scale','upscaler','rho','w_min','w_max','unload_upscaler','highres_tiling'].includes(el.dataset.field.split('.')[1]))el.disabled=true;});}
    if(groups){root.querySelectorAll('[data-assignment-details] input,[data-assignment-details] select').forEach(el=>el.disabled=true);}
    promptEditor?.sync();mentions?.refresh();drawTimeline();
@@ -202,7 +217,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
      }
      if(name==='upload'||name==='import'){
        const picker=document.createElement('input');picker.type='file';picker.multiple=name==='upload';picker.accept=name==='import'?'.zip':'image/*,video/*,audio/*';
-       picker.addEventListener('change',async()=>{try{if(name==='upload')await upload([...picker.files]);else{const form=new FormData();form.append('file',picker.files[0]);project=viewProject(await request('/project/import',{method:'POST',body:form}));lastReport=null;selected=0;save();message('项目已导入');render();}}catch(e){message(e.message,true);}});picker.click();
+       picker.addEventListener('change',async()=>{try{if(name==='upload')await upload([...picker.files]);else{const form=new FormData();form.append('file',picker.files[0]);project=viewProject(await request('/project/import',{method:'POST',body:form}));lastReport=null;optimizedPrompts.clear();optimizedOpen.clear();selected=0;save();message('项目已导入');render();}}catch(e){message(e.message,true);}});picker.click();
      }
      if(name==='export'){
        const response=await request('/project/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(project)},true);const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='h3-project.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -230,10 +245,12 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  const timelineObserver=typeof window.ResizeObserver==='function'?new window.ResizeObserver(()=>{if(!disposed)drawTimeline();}):null;
  timelineObserver?.observe(root);
  render();save();flush();
- return {setProject(value){dragCleanup?.();clearTimeout(saveTimer);if(value.id!==project.id){lastReport=null;}project=viewProject(value);selected=Math.min(value.ui?.selected||0,value.segments.length-1);unit=value.ui?.unit||unit;view=value.ui?.view||view;zoom=timelineZoom(value.ui?.timeline_zoom);render();save();flush();},
+ return {setProject(value){dragCleanup?.();clearTimeout(saveTimer);if(value.id!==project.id){lastReport=null;optimizedPrompts.clear();optimizedOpen.clear();}project=viewProject(value);selected=Math.min(value.ui?.selected||0,value.segments.length-1);unit=value.ui?.unit||unit;view=value.ui?.view||view;zoom=timelineZoom(value.ui?.timeline_zoom);render();save();flush();},
          flush,validate,destroy(){flush();disposed=true;clearTimeout(saveTimer);timelineObserver?.disconnect();dragCleanup?.();dnd.destroy();mentions.destroy();promptEditor.destroy();for(const [type,fn,capture]of listeners)root.removeEventListener(type,fn,capture);root.querySelectorAll('video,audio').forEach(el=>el.pause());},
          refresh:render,getProject:()=>clone(project),message,
+         optimization(report){if(storeOptimized(report))render();},
          result(output){const report=output.h3_workbench?.[0];if(report){if(report.project_id&&report.project_id!==project.id)return;lastReport=report;project.settings.seed=report.seed;save();message(report.complete?'生成完成 · '+report.frames+' 帧，请在下游保存视频':'当前片段完成；后续需补跑。');}
+           if(report)storeOptimized(report);
            render();},
         };
 }

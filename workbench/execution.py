@@ -41,10 +41,10 @@ def root_dir(project_id):
     p=Path(folder_paths.get_output_directory()).resolve()/'h3_workbench'/project_id
     p.mkdir(parents=True,exist_ok=True);return p
 
-def progress(node_id,value):
+def progress(node_id,value,**data):
     from server import PromptServer
     if PromptServer.instance:
-        PromptServer.instance.send_sync('h3-workbench-progress',{'node':str(node_id),'message':value})
+        PromptServer.instance.send_sync('h3-workbench-progress',{'node':str(node_id),'message':value,**data})
 
 def recipe_signature(prompt,node_id):
     """Only recognized model recipes are eligible for cross-request checkpoint reuse."""
@@ -235,6 +235,9 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
             except OptimizationError as error:
                 progress(node_id,f'片段 {segment["index"]+1}：优化失败，原稿保留')
                 raise OptimizationError(f'片段 {segment["index"]+1}：{error}') from None
+            # Publish validated text before video work, so later encoding failures do not hide it.
+            progress(node_id,f'片段 {segment["index"]+1}：提示词优化完成',project_id=project['id'],
+                     prompt_optimization=[optimizer.records[-1]])
         progress(node_id,'提示词全部优化完成，正在释放优化模型显存')
         try:optimizer.close()
         except Exception:

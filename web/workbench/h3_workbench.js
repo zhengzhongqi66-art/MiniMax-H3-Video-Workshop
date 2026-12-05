@@ -4,7 +4,7 @@ import {createEditor} from './editor.js';
 import {attachLayout} from './layout.js';
 import {syncOptimizerGate,gateOptimizerPrompt} from './optimizer_gate.js';
 
-const styleURL=new URL('./style.css',import.meta.url);styleURL.searchParams.set('v','0.1.0rc16');
+const styleURL=new URL('./style.css',import.meta.url);styleURL.searchParams.set('v','0.1.0rc17');
 let styleLink=document.querySelector('link[data-h3wb-style]');
 if(!styleLink){styleLink=document.createElement('link');styleLink.rel='stylesheet';styleLink.dataset.h3wbStyle='1';document.head.append(styleLink);}
 if(styleLink.href!==styleURL.href)styleLink.href=styleURL.href;
@@ -54,7 +54,7 @@ app.registerExtension({
    const configure=node.onConfigure;node.onConfigure=function(){configure?.apply(this,arguments);try{editor.setProject(JSON.parse(w.value));scheduleGate();}catch(e){editor.message('项目恢复失败：'+e.message,true);}};
    const connection=node.onConnectionsChange;node.onConnectionsChange=function(){connection?.apply(this,arguments);editor.refresh();scheduleGate();};
    const executed=node.onExecuted;node.onExecuted=function(output){executed?.apply(this,arguments);editor.result(output);};
-   const onProgress=e=>{if(String(e.detail?.node)===String(node.id))editor.message(e.detail.message);};
+   const onProgress=e=>{if(String(e.detail?.node)===String(node.id)){if(e.detail.prompt_optimization)editor.optimization(e.detail);editor.message(e.detail.message);}};
    api.addEventListener('h3-workbench-progress',onProgress);
    const removed=node.onRemoved;node.onRemoved=function(){if(gateFrame!==null)cancelAnimationFrame(gateFrame);root.removeEventListener('change',onGateChange);layout.destroy();editor.destroy();api.removeEventListener('h3-workbench-progress',onProgress);removed?.apply(this,arguments);scheduleGate();};
    node.setSize([Math.max(860,node.size?.[0]||0),Math.max(1100,node.size?.[1]||0)]);resize();

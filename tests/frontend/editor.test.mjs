@@ -437,7 +437,7 @@ test('prompt bypass keeps the same original editor and generation action, defaul
  }finally{await h.close();}
 });
 
-test('optimization results stay out of the editor and edits never refresh an expired-result panel',async()=>{
+test('optimized text is safely collapsed for viewing and edits never trigger optimization or expiry',async()=>{
  const p=project();p.settings.prompt_optimization=true;
  const h=await harness(p,name=>name==='prompt_optimizer');try{
   assert.equal(h.editor.validate(),true);
@@ -447,13 +447,36 @@ test('optimization results stay out of the editor and edits never refresh an exp
   const report={project_id:p.id,seed:'42',frames:192,complete:true,prompt_optimization:[{segment_id:s.id,source:s.prompt,text,frames:s.frames,context:s.context,reference_order:refs,audio:h.editor.getProject().audio}]};
   h.editor.result({h3_workbench:[report]});
   assert.equal(h.editor.getProject().segments[0].prompt,s.prompt);
-  assert.equal(h.root.querySelector('[data-optimized-text]'),null);
-  assert.equal(h.root.querySelector('[data-optimized-result]'),null);
+  assert.equal(h.root.querySelector('[data-optimized-text]').textContent,text);
+  assert.equal(h.root.querySelector('[data-optimized-text] script'),null);
+  assert.equal(h.root.querySelector('[data-optimized-result]').open,false);
+  h.root.querySelector('[data-optimized-result]').open=true;h.editor.refresh();
+  assert.equal(h.root.querySelector('[data-optimized-result]').open,true);
   const source=h.root.querySelector('[data-prompt]');source.value=s.prompt+' 新动作';h.event(source,'input');
   assert.equal(h.root.textContent.includes('已过期'),false);
+  assert.equal(h.calls.filter(x=>/optimi/.test(x.path)).length,0);
   h.editor.result({h3_workbench:[{...report,project_id:'another-project',seed:'999'}]});
   assert.equal(h.editor.getProject().settings.seed,'42');
   const toggle=h.root.querySelector('[data-field="settings.prompt_optimization"]');toggle.checked=false;h.event(toggle,'change');
   assert.equal(h.editor.getProject().segments[0].prompt,s.prompt+' 新动作');
+ }finally{await h.close();}
+});
+
+test('per-segment previews retain separate expansion and arrive before video completion',async()=>{
+ const p=project();p.segments.push({...structuredClone(p.segments[0]),id:'next',context:22});
+ const h=await harness(p);try{
+  const report=text=>({project_id:p.id,prompt_optimization:[{segment_id:p.segments[0].id,text}]});
+  h.editor.optimization(report('First result'));assert.equal(h.root.querySelector('[data-optimized-result]').open,false);
+  h.root.querySelector('[data-optimized-result]').open=true;
+  h.root.querySelector('[data-segment="1"]').click();assert.equal(h.root.querySelector('[data-optimized-result]'),null);
+  h.editor.optimization({project_id:p.id,prompt_optimization:[{segment_id:'next',text:'Second result'}]});
+  assert.equal(h.root.querySelector('[data-optimized-text]').textContent,'Second result');assert.equal(h.root.querySelector('[data-optimized-result]').open,false);
+  h.root.querySelector('[data-segment="0"]').click();assert.equal(h.root.querySelector('[data-optimized-result]').open,true);
+  h.editor.optimization(report('First updated'));assert.equal(h.root.querySelector('[data-optimized-text]').textContent,'First updated');
+  h.root.querySelector('[data-segment="1"]').click();assert.equal(h.root.querySelector('[data-optimized-text]').textContent,'Second result');
+  h.editor.optimization({project_id:'wrong',prompt_optimization:[{segment_id:'next',text:'Wrong result'}]});
+  assert.equal(h.root.querySelector('[data-optimized-text]').textContent,'Second result');
+  h.editor.setProject({...h.editor.getProject(),id:'new-project'});assert.equal(h.root.querySelector('[data-optimized-result]'),null);
+  assert.equal(h.queued,0);assert.equal(h.calls.filter(x=>/optimi/.test(x.path)).length,0);
  }finally{await h.close();}
 });

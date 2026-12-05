@@ -284,6 +284,23 @@ class ExecutorTests(unittest.TestCase):
         self.assertEqual(events.count('release'),1)
         self.assertTrue(report['optimizer_resources_released'])
 
+    def test_validated_text_is_published_before_a_video_encoding_oom(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG,native
+        backend=FakeBackend();self.p['settings']['prompt_optimization']=True
+        updates=[]
+        def encode(*args):
+            self.assertTrue(backend.closed)
+            self.assertEqual([d['prompt_optimization'][0]['segment_id'] for d in updates],['s0','s1','s2'])
+            raise torch.OutOfMemoryError('encoding fixture')
+        def progress(node,message,**data):
+            if data.get('prompt_optimization'):updates.append(data)
+        with patch.object(t8_adapter,'T8Backend',return_value=backend),patch.object(ex,'progress',side_effect=progress),patch.object(ex.media,'encode',side_effect=encode):
+            with self.assertRaises(torch.OutOfMemoryError):self.run_project(prompt_optimizer=CONFIG)
+        self.assertTrue(all(d['project_id']==self.p['id'] for d in updates))
+        self.assertEqual(updates[0]['prompt_optimization'][0]['text'],native())
+        self.assertEqual(self.calls,0)
+
     def test_later_text_failure_still_releases_without_starting_any_video(self):
         from h3_workbench_test.workbench import t8_adapter
         from test_workbench_optimizer import FakeBackend,CONFIG,native
