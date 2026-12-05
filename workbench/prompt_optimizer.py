@@ -2,15 +2,10 @@
 from __future__ import annotations
 
 import copy
-import hashlib
 import json
 import re
-from pathlib import Path
 
-from .cache import atomic_json
-from .project import digest
-
-RULE_VERSION = 'h3-faithful-text-v4'
+RULE_VERSION = 'h3-faithful-text-v5'
 MAX_TEXT = 100_000
 TAGS = re.compile(r'<(Picture|Video|Audio)\s+(\d+)\s*>')
 BASIC = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
@@ -67,6 +62,17 @@ def reference_tags(text):
     return {(kind, int(number)) for kind, number in TAGS.findall(text)}
 
 
+def shot_ids(text):
+    """Recognize explicit shots in native H3 and ordinary Chinese/English drafts."""
+    matches = re.finditer(r'\[Shot\s+(\d+)\]|(?:^|\n|[。；;])\s*(?:镜头|Shot)\s*([0-9一二三四五六七八九十]+)\s*[，,：:、.．]', text, re.I)
+    chinese = {word: str(i) for i, word in enumerate('一二三四五六七八九十', 1)}
+    ids = []
+    for match in matches:
+        value = match[1] or chinese.get(match[2], match[2])
+        if value not in ids:ids.append(value)
+    return ids
+
+
 def protected_text(text):
     """Known literal spans; unquoted natural-language semantics still need human review."""
     spans = []
@@ -118,7 +124,7 @@ def validate_result(source, result):
     result_cuts = re.findall(r'\bAt\s+(\d+:\d+\.\d+)', text)
     if result_cuts != original_cuts:
         raise OptimizationError('优化增添或改变了镜头时间码，未进入采样。')
-    source_shots = re.findall(r'\[Shot\s+(\d+)\]', source)
+    source_shots = shot_ids(source)
     description = next(i for i, match in enumerate(matches) if match[1] in ('detailed_description', BASIC[0]))
     body = text[matches[description].end():matches[description+1].start()]
     result_shots = re.findall(r'\[Shot\s+(\d+)\]', body)
@@ -128,7 +134,7 @@ def validate_result(source, result):
         text = text[:at] + '[Shot 1] ' + text[at:]
         result_shots = ['1']
     if source_shots:
-        if set(result_shots) != set(source_shots) or len(result_shots) != len(set(result_shots)):
+        if result_shots != source_shots:
             raise OptimizationError('优化改变了已有镜头结构，未进入采样。')
     elif (len(result_shots) != 1 or result_shots != ['1']) and not re.search(r'切到|切换|多镜头|多个镜头|cut to|multiple shots', source, re.I):
         raise OptimizationError('优化新增了未要求的切镜，未进入采样。')
@@ -141,7 +147,9 @@ def messages(source):
                 'The complete existing reference label set is: ' +
                 json.dumps(sorted(reference_tags(source)), ensure_ascii=False) + '.\n'
                 'Literal text to preserve EXACTLY, including punctuation: ' +
-                json.dumps(protected_text(source), ensure_ascii=False) + '.\n')
+                json.dumps(protected_text(source), ensure_ascii=False) + '.\n'
+                'Existing explicitly requested shot IDs (including Chinese 镜头1/镜头2 headings): ' +
+                json.dumps(shot_ids(source)) + '. Preserve these as [Shot N] in the same order.\n')
     if fields == BASIC:
         contract += 'This is a BASE-format task. Do not emit subject_definitions, summary, retention_analysis or detailed_description.\n'
     return [{'role': 'system', 'content': RULES},
@@ -149,14 +157,13 @@ def messages(source):
 
 
 class PromptOptimizer:
-    """One backend connection per task, durable successful results before sampling."""
-    def __init__(self, config, directory, check, progress, backend=None):
+    """One fresh conversion per required segment on every execution; no result cache."""
+    def __init__(self, config, check, progress, backend=None):
         if not isinstance(config, dict) or config.get('schema_version') != 't8-llm-provider-config/v1':
             raise OptimizationError('请连接 T8 LLM Provider Config 到 prompt_optimizer，再开启提示词优化。')
         if any(key in config for key in ('api_key', 'token', 'secret')):
             raise OptimizationError('旁路请使用 T8 本地凭据别名，不传入明文凭据。')
         self.config = copy.deepcopy(config)
-        self.directory = Path(directory) / 'prompt-optimization'
         self.check = check
         self.progress = progress
         if backend is None:
@@ -164,60 +171,29 @@ class PromptOptimizer:
             backend = T8Backend(self.config, check)
         self.backend = backend
         self.released = False
-        try:
-            self.identity = backend.identity()
-        except BaseException:
-            backend.close()
-            raise
         self.records = []
 
-    def optimize(self, segment, audio=None):
+    def optimize(self, segment):
         if self.released:
             raise OptimizationError('优化阶段已结束，不能在视频生成中重新加载优化模型。')
         self.check()
         source = segment['compiled_prompt']
         if len(source) > MAX_TEXT:
             raise OptimizationError('原始提示词过长，请缩短后重试。')
-        key = digest({'source': source, 'rules': RULE_VERSION, 'backend': self.identity})
-        path = self.directory / (key + '.json')
-        record = None
-        try:
-            stored = json.loads(path.read_text('utf-8'))
-            if stored.get('key') == key and stored.get('source_sha256') == hashlib.sha256(source.encode()).hexdigest():
-                text = validate_result(source, stored.get('text'))
-                if stored.get('text_sha256') == hashlib.sha256(text.encode()).hexdigest():
-                    record = stored
-        except (OSError, ValueError, TypeError, AttributeError):
-            pass
-        reused = record is not None
-        self.progress(f'片段 {segment["index"]+1}：' + ('复用优化提示词' if reused else '正在优化提示词'))
-        if record is None:
-            text = self.backend.complete(messages(source))
-            self.check()
-            text = validate_result(source, text)
-            record = {'key': key, 'rules': RULE_VERSION, 'source_sha256': hashlib.sha256(source.encode()).hexdigest(),
-                      'text': text, 'text_sha256': hashlib.sha256(text.encode()).hexdigest()}
-            atomic_json(path, record)
+        self.progress(f'片段 {segment["index"]+1}：正在优化提示词')
+        text = self.backend.complete(messages(source))
+        self.check()
+        text = validate_result(source, text)
         self.check()
         result = copy.deepcopy(segment)
-        result['compiled_prompt'] = record['text']
+        result['compiled_prompt'] = text
         # User draft is kept separately; an enabled generation key uses the effective text.
-        result['prompt'] = record['text']
+        result['prompt'] = text
         self.records.append({'segment_id': segment['id'], 'index': segment['index'], 'source': source,
-                             'text': record['text'], 'input_hash': digest(segment), 'reused': reused,
-                             'frames': segment['frames'], 'context': segment['context'],
-                             'reference_tags': sorted(reference_tags(source)),
-                             'reference_order': reference_context(segment), 'audio': copy.deepcopy(audio),
-                             'rules': RULE_VERSION, 'request_key': key})
+                             'text': text, 'rules': RULE_VERSION})
         return result
 
     def close(self):
         if not self.released:
             self.backend.close()
             self.released = True
-
-
-def reference_context(segment):
-    return [[ref['asset_id'], ref.get('source_in', 0), ref.get('source_out'), ref.get('start_frame', 0),
-             ref.get('mode', 'edit'), ref.get('fit', 'fit'), ref.get('reference_width', 0),
-             ref.get('reference_height', 0)] for ref in segment['assignments']]

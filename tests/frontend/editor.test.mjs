@@ -402,7 +402,7 @@ test('prompt bypass keeps the same original editor and generation action, defaul
  }finally{await h.close();}
 });
 
-test('connected bypass displays results safely without replacing drafts, flags edits, and ignores another project',async()=>{
+test('optimization results stay out of the editor and edits never refresh an expired-result panel',async()=>{
  const p=project();p.settings.prompt_optimization=true;
  const h=await harness(p,name=>name==='prompt_optimizer');try{
   assert.equal(h.editor.validate(),true);
@@ -411,10 +411,10 @@ test('connected bypass displays results safely without replacing drafts, flags e
   const report={project_id:p.id,seed:'42',frames:192,complete:true,prompt_optimization:[{segment_id:s.id,source:s.prompt,text,frames:s.frames,context:s.context,reference_order:refs,audio:h.editor.getProject().audio}]};
   h.editor.result({h3_workbench:[report]});
   assert.equal(h.editor.getProject().segments[0].prompt,s.prompt);
-  assert.equal(h.root.querySelector('[data-optimized-text]').textContent,text);
-  assert.equal(h.root.querySelector('[data-optimized-text] script'),null);
+  assert.equal(h.root.querySelector('[data-optimized-text]'),null);
+  assert.equal(h.root.querySelector('[data-optimized-result]'),null);
   const source=h.root.querySelector('[data-prompt]');source.value=s.prompt+' 新动作';h.event(source,'input');
-  assert.match(h.root.querySelector('[data-optimized-result] summary').textContent,/过期/);
+  assert.equal(h.root.textContent.includes('已过期'),false);
   h.editor.result({h3_workbench:[{...report,project_id:'another-project',seed:'999'}]});
   assert.equal(h.editor.getProject().settings.seed,'42');
   const toggle=h.root.querySelector('[data-field="settings.prompt_optimization"]');toggle.checked=false;h.event(toggle,'change');

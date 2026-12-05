@@ -27,7 +27,6 @@ class FakeBackend:
         self.calls = 0
         self.closed = False
 
-    def identity(self):return 'fixture-backend-v1'
     def complete(self, messages):
         self.calls += 1
         self.messages = messages
@@ -44,18 +43,17 @@ class OptimizerTests(unittest.TestCase):
     def tearDown(self):self.f.tearDown()
 
     def service(self, backend, check=lambda:None):
-        return opt.PromptOptimizer(CONFIG, self.f.root, check, lambda message:None, backend=backend)
+        return opt.PromptOptimizer(CONFIG, check, lambda message:None, backend=backend)
 
-    def test_success_is_durable_and_original_segment_never_changes(self):
+    def test_every_segment_call_is_fresh_and_original_segment_never_changes(self):
         original = copy.deepcopy(self.segment);backend = FakeBackend()
         service = self.service(backend)
         first = service.optimize(self.segment);second = service.optimize(self.segment)
         self.assertEqual(self.segment, original)
         self.assertEqual(first['compiled_prompt'], native())
-        self.assertEqual(second, first);self.assertEqual(backend.calls, 1)
-        self.assertFalse(service.records[0]['reused']);self.assertTrue(service.records[1]['reused'])
-        record = json.loads(next(self.f.root.rglob('*.json')).read_text('utf-8'))
-        self.assertNotIn('fixture', record);self.assertNotIn('api_key', record)
+        self.assertEqual(second, first);self.assertEqual(backend.calls, 2)
+        self.assertNotIn('reused', service.records[0])
+        self.assertEqual(list(self.f.root.rglob('*.json')), [])
         service.close();self.assertTrue(backend.closed)
 
     def test_native_dialogue_is_verbatim_including_negative_words_and_order(self):
@@ -94,11 +92,11 @@ class OptimizerTests(unittest.TestCase):
         unlabeled=native().replace('[Shot 1] ','')
         self.assertEqual(opt.validate_result('A scene',unlabeled),native())
 
-    def test_corrupt_or_modified_cache_is_validated_before_reuse(self):
+    def test_old_cache_is_ignored_and_a_new_execution_calls_backend_again(self):
         backend = FakeBackend();service = self.service(backend);service.optimize(self.segment)
-        path = next(self.f.root.rglob('*.json'));record = json.loads(path.read_text('utf-8'))
-        record['text'] = native('A changed scene.');path.write_text(json.dumps(record),encoding='utf-8')
-        service.optimize(self.segment);self.assertEqual(backend.calls, 2)
+        path=self.f.root/'prompt-optimization';path.mkdir()
+        (path/'old-result.json').write_text(json.dumps({'text':native('Old cached text.')}),encoding='utf-8')
+        self.service(backend).optimize(self.segment);self.assertEqual(backend.calls, 2)
         self.segment['compiled_prompt'] = 'Different original'
         service.optimize(self.segment);self.assertEqual(backend.calls, 3)
 
@@ -123,7 +121,16 @@ class OptimizerTests(unittest.TestCase):
         schema=node.INPUT_TYPES()
         self.assertEqual(schema['optional']['prompt_optimizer'], ('T8_LLM_PROVIDER_CONFIG', {'lazy':True}))
         with self.assertRaisesRegex(opt.OptimizationError, '连接'):
-            opt.PromptOptimizer(None,self.f.root,lambda:None,lambda message:None)
+            opt.PromptOptimizer(None,lambda:None,lambda message:None)
+
+    def test_chinese_numbered_shots_are_existing_shots_not_new_cuts(self):
+        source='镜头1，中全景，人物站在门口。\n镜头2，人物走到桌边。\n镜头3，人物放下杯子。'
+        text=native('A person stands.\n[Shot 2] The person approaches the table.\n[Shot 3] The person sets down the cup.')
+        self.assertEqual(opt.shot_ids(source),['1','2','3'])
+        self.assertEqual(opt.validate_result(source,text),text)
+        self.assertEqual(opt.shot_ids('镜头一：站立。镜头二：落座。'),['1','2'])
+        self.assertIn('["1", "2", "3"]',opt.messages(source)[1]['content'])
+        with self.assertRaises(opt.OptimizationError):opt.validate_result(source,text.replace('[Shot 3]','[Shot 4]'))
 
     def test_cloud_call_has_no_automatic_retry_and_preserves_cancellation(self):
         calls=[];closed=[]

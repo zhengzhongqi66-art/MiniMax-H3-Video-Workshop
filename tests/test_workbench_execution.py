@@ -218,7 +218,7 @@ class ExecutorTests(unittest.TestCase):
                        None,None,None,None,{},'12')
         self.assertTrue(self.report(self.run_project())['complete'])
 
-    def test_text_bypass_feeds_effective_prompt_into_encoder_and_reuses_success_on_retry(self):
+    def test_text_bypass_feeds_encoder_and_optimizes_every_segment_on_every_run(self):
         from h3_workbench_test.workbench import t8_adapter
         from test_workbench_optimizer import FakeBackend,CONFIG,native
         backend=FakeBackend();original=copy.deepcopy(self.p)
@@ -226,7 +226,7 @@ class ExecutorTests(unittest.TestCase):
         with patch.object(t8_adapter,'T8Backend',return_value=backend):
             first=self.report(self.run_project(prompt_optimizer=CONFIG))
             second=self.report(self.run_project(prompt_optimizer=CONFIG))
-        self.assertEqual(backend.calls,1)  # Same original text across three segments.
+        self.assertEqual(backend.calls,6)  # Three segments are optimized afresh in each execution.
         self.assertEqual(second['cache_hits'],[1,2,3]);self.assertEqual(second['recomputed'],[])
         self.assertEqual([call.args[1]['compiled_prompt'] for call in ex.media.encode.call_args_list],[native()]*3)
         self.assertEqual([s['prompt'] for s in self.p['segments']],[s['prompt'] for s in original['segments']])
@@ -251,16 +251,16 @@ class ExecutorTests(unittest.TestCase):
         with patch.object(t8_adapter,'T8Backend',return_value=backend):
             report=self.report(self.run_project(prompt_optimizer=CONFIG))
         self.assertEqual([r['segment_id'] for r in report['prompt_optimization']],['s0','s1'])
-        self.assertFalse(report['complete']);self.assertEqual(backend.calls,1)
+        self.assertFalse(report['complete']);self.assertEqual(backend.calls,2)
 
-    def test_successful_text_is_restored_after_a_sampler_cancellation(self):
+    def test_retry_after_sampler_cancellation_also_optimizes_every_segment_again(self):
         from h3_workbench_test.workbench import t8_adapter
         from test_workbench_optimizer import FakeBackend,CONFIG
         backend=FakeBackend();self.p['settings']['prompt_optimization']=True;self.fail_at=2
         with patch.object(t8_adapter,'T8Backend',return_value=backend):
             with self.assertRaises(ex.mm.InterruptProcessingException):self.run_project(prompt_optimizer=CONFIG)
             self.fail_at=None;report=self.report(self.run_project(prompt_optimizer=CONFIG))
-        self.assertEqual(backend.calls,1);self.assertEqual(report['cache_hits'],[1])
+        self.assertEqual(backend.calls,6);self.assertEqual(report['cache_hits'],[1])
         self.assertTrue(report['complete'])
 
     def test_all_texts_finish_and_model_releases_before_first_video_encode(self):

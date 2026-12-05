@@ -43,4 +43,3 @@
 
 .h3wb [data-origin]>.asset-remove{position:absolute;top:3px;right:3px;width:18px;height:18px;min-height:18px;padding:0;display:grid;place-items:center;line-height:1;border:1px solid #666;border-radius:4px;background:#27272cdd;color:#ddd;font-size:14px;cursor:pointer}
 .h3wb [data-origin]>.asset-remove:hover,.h3wb [data-origin]>.asset-remove:focus-visible{color:#ff6975;border-color:#d5505d;background:#4d242b}
-.h3wb [data-optimized-text]{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow:auto;font:inherit;padding:7px;background:var(--comfy-input-bg,#202023);border-radius:5px;user-select:text}

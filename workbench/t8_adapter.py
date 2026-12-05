@@ -1,12 +1,9 @@
 """Call an installed T8 provider. No T8 source, model or credentials are bundled."""
 from __future__ import annotations
 
-import hashlib
 import importlib
-import json
 import sys
 import threading
-from pathlib import Path
 
 from .prompt_optimizer import OptimizationError
 
@@ -59,28 +56,6 @@ class T8Backend:
         except Exception:
             self.close()
             raise OptimizationError('T8 渠道配置未就绪，请检查模型、服务地址或本地凭据。') from None
-
-    def identity(self):
-        m = self.module
-        # A digest is persisted, never the provider dict or its resolved credentials.
-        root = Path(m.__file__).resolve().parent
-        files = [root / name for name in ('nodes.py', 'provider_config.py', 'provider_transport.py',
-                                          'local_qwen_provider.py', 'strata_provider.py', 'pyproject.toml')]
-        code = hashlib.sha256(b''.join(p.read_bytes() for p in files if p.is_file())).hexdigest()
-        runtime = None
-        if self.local:
-            provider_module = importlib.import_module(m.__package__ + '.local_qwen_provider')
-            try:
-                path = provider_module.resolve_model_path(self.local.settings.model_filename, label='local Qwen model')
-                stat = Path(path).stat()
-                runtime = {'model': str(path), 'size': stat.st_size, 'modified': stat.st_mtime_ns}
-            except Exception:
-                self.close()
-                raise OptimizationError('T8 本地 GGUF 模型不可用，请检查共享配置。') from None
-        value = json.dumps({'config': self.config, 'code': code, 'runtime': runtime,
-                            'credential_hash': hashlib.sha256(self.options.get('api_key', '').encode()).hexdigest()},
-                           ensure_ascii=False, sort_keys=True, separators=(',', ':'))
-        return hashlib.sha256(value.encode()).hexdigest()
 
     def complete(self, messages):
         self.check()
