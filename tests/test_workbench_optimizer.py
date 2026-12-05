@@ -63,6 +63,14 @@ class OptimizerTests(unittest.TestCase):
             with self.assertRaises(opt.OptimizationError):opt.validate_result(source, text)
         with self.assertRaises(opt.OptimizationError):opt.validate_result('招牌写着“别走”', native('The sign reads Stay.'))
 
+    def test_quoted_visual_composition_is_semantic_but_spoken_or_visible_text_is_literal(self):
+        source='最后镜头停留在“三人背影与行李箱”的完整构图上。'
+        self.assertEqual(opt.protected_text(source),[])
+        self.assertEqual(opt.validate_result(source,native('The final composition shows three people from behind and a suitcase.')),native('The final composition shows three people from behind and a suitcase.'))
+        for source in ('招牌写着“三人背影与行李箱”的画面。','人物说“三人背影与行李箱”的镜头。'):
+            self.assertEqual(opt.protected_text(source),['三人背影与行李箱'])
+            with self.assertRaises(opt.OptimizationError):opt.validate_result(source,native('A scene.'))
+
     def test_negative_production_rules_are_text_only_and_not_a_negative_channel(self):
         source = '镜头不要抖动，人物说“你别走”。'
         text = native('The camera remains steady. She says <d>[Chinese] 你别走</d>.')
@@ -143,6 +151,22 @@ class OptimizerTests(unittest.TestCase):
         backend.model='test';backend.options={};backend.local=backend.strata=None
         self.assertEqual(backend.complete(opt.messages('A scene')),native())
         self.assertEqual(calls[0]['retry_delays'],());self.assertTrue(calls[0]['require_complete']);self.assertTrue(closed)
+
+    def test_local_failures_keep_the_specific_cause_and_never_retry(self):
+        cases=[('Local GGUF output was truncated/interrupted. Increase output/context tokens or disable thinking.','被截断'),
+               ('Local GGUF context budget is too small for the connected prompt','上下文不足'),
+               ('Qwen returned no final answer. Disable thinking','最终回答'),
+               ('CUDA error: out of memory','显存不足'),
+               ('llama-server response is missing choices','前置异常')]
+        for reason,expected in cases:
+            with self.subTest(reason=reason):
+                original=RuntimeError(reason);calls=[]
+                def complete(*args,**kwargs):calls.append(True);raise original
+                backend=object.__new__(t8_adapter.T8Backend);backend.check=lambda:None
+                backend.local=SimpleNamespace(complete=complete)
+                with self.assertRaisesRegex(opt.OptimizationError,expected) as caught:
+                    backend.complete(opt.messages('A scene'))
+                self.assertIs(caught.exception.__cause__,original);self.assertEqual(len(calls),1)
 
     def test_local_backend_keeps_one_provider_until_explicit_release(self):
         events=[]

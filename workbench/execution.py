@@ -234,7 +234,7 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
             try:prepared[segment['index']]=optimizer.optimize(segment)
             except OptimizationError as error:
                 progress(node_id,f'片段 {segment["index"]+1}：优化失败，原稿保留')
-                raise OptimizationError(f'片段 {segment["index"]+1}：{error}') from None
+                raise OptimizationError(f'片段 {segment["index"]+1}：{error}') from error
             # Publish validated text before video work, so later encoding failures do not hide it.
             progress(node_id,f'片段 {segment["index"]+1}：提示词优化完成',project_id=project['id'],
                      prompt_optimization=[optimizer.records[-1]])

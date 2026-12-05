@@ -1,10 +1,10 @@
 {
-  "version": "0.1.0rc17",
+  "version": "0.1.0rc18",
   "files": {
     ".editorconfig": "b30cf08d90b1fdc4314241e4febe8479df48fe68b10e5b483fe7adcf67cf82a3",
     ".gitattributes": "2ff67fb8c7eae6f3192e6797d57157e825b130564a1addde11b810355271402d",
     ".gitignore": "815e01d85d9dba689245aa922d6a9587a4be608d382127a954a6e2ce15657d95",
-    "CHANGELOG.md": "c1b249f454d027ef2e5fc16ee3ad791a207b88d1b01b4f454d7cf514268a8e1c",
+    "CHANGELOG.md": "9f6809606411e2bf3e186469ad61a2128212193b705fe6bc652c4977213b1a53",
     "CONTRIBUTING.md": "2a7b6635ae7dfe5bb2fbc1da0a0b8cb9cb7546537708d7bc0e5130fe17bc4c18",
     "LICENSE": "a0ee746064b06d09cab0768116ec265fd0d45261d4087c9ad2c698a07c7aac0e",
     "LICENSES/Apache-2.0.txt": "81e39b247f2bd6cb4561d593a9d549b8949ece1e5557b1865b9707a5e8818f5f",
@@ -14,7 +14,7 @@
     "LICENSES/THIRD_PARTY_MODIFICATIONS.md": "1bcb036ea8626253c15637f4bec4aed6eed2a638a7076ed0479692b5b96b195d",
     "LICENSES/TWO_STAGE_RUNTIME_NOTICE.md": "5159a87715573434157527f76e37ef79c758cd75041c0d75f16f95d7bb5b5152",
     "NOTICE": "c72cb6bc3f1e56241c2e7153fabbacb081357eb00c49a309de88c29247682f52",
-    "README.md": "5c358e1f41570072a7909753d193e8040c17ee3f30372d9aec9d468312566f6c",
+    "README.md": "7f674ba22c2b84437c059867bb78b9ac89d15f475440036efe47af240ae7fd2b",
     "__init__.py": "9fadc6a286c28b9a543fd5bc8ca035087ec848a14cb2086079d84a5e3f61c09a",
     "example_workflows/H3-Workbench-MixedModel.api.json": "b07ac732e951f847b466cec4f768d4355ba55a0b8f053686bcb7360eff4ef2e8",
     "example_workflows/H3-Workbench-MixedModel.json": "dc5549ce278544e15a21ad5aad84db282755428fb1c1e6c7f47eef21c65d1bb0",
@@ -24,7 +24,7 @@
     "example_workflows/H3-Workbench-QuickTest10.json": "4bd44ae731483ed51b3f77a814d030baded258ddc23da9921c7e2932062c0e3d",
     "package-lock.json": "f4c9664ecd0580517297b5d4a5ea6bbb4ddc981c36b4b35eb8984ac05aaea914",
     "package.json": "fe8989e09391b804f008badcf104bf82ebc7284c6838b60029cc58094a27fd2c",
-    "pyproject.toml": "cc4e6cb1c05665f3cdcedf5724f4c2d3be4222745996cbd9fde685707d45097f",
+    "pyproject.toml": "6738c788160b8f66bed58a476e19c744db6232c0201f074f305eed222cc27c4a",
     "requirements.txt": "d508b54a20ec5a0c762968a786c2ce25c8d1130d1969e37da4ef96bbdbf7f1f1",
     "scripts/package_release.py": "53adc191cc08ec641d189b5bb132ab40b47de7e3e4149db623b28b32cde879a6",
     "tests/frontend/assets.test.mjs": "865b18b6afaaba78c399c2c7e068944d0711ffc952819ecadb8fcf67422b9685",
@@ -34,7 +34,7 @@
     "tests/frontend/optimizer_gate.test.mjs": "b7bf2025989e81291614e100f7f5c861fee7938b5be7d97df99a5e9cac3039d3",
     "tests/frontend/resolution.test.mjs": "e1df7b910308e84d394b627aa07a81ffc68b4c5786be527903beb14078e49d42",
     "tests/test_workbench_execution.py": "f4b4f0a878690d1d4c70f07e6ede2d20bd72159fefa5854465a48d66cc0cb8c6",
-    "tests/test_workbench_optimizer.py": "06226dc7a6cd2be96cb64ae062d2969691954c843c6133049f9bf5369259eca2",
+    "tests/test_workbench_optimizer.py": "6a81a6eb5f7bcc9ab60663fdbe91065741c50d83e9a79a865187a48a5531d6b6",
     "tests/test_workbench_plan.py": "66614bee2258bf93404d6a1e0df909cf23bc185b4d8ecd84b5b6066a37d6b852",
     "tests/test_workbench_runtime.py": "f2e6f85bfd9858f17822a3833a6c31272d2cf669b02cafb68e783391419f0ff5",
     "vendor/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -65,13 +65,13 @@
     "web/workbench/timeline.js": "9c301679431e33f36b1208b0bd258ea99719d885c83244cf80f260a267bd8323",
     "workbench/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "workbench/cache.py": "097c1cd5f27114c3a416a6ccb5e89d9727a8bf03d0fbc57665331e924ed8565f",
-    "workbench/execution.py": "2e6d636a9435eeccba4c39316a7b92e65970cc0b0f1ce01548ac7242efeef53e",
+    "workbench/execution.py": "df02970b7a61e474d255e3a09db73a562dded72de4028fd61e4253d616c45cdd",
     "workbench/http.py": "d8eb6210cd02fbdf6023424575e5c356252cb72612bf2e12b896d13198e6658c",
     "workbench/media.py": "baa3a8b144a31439a066e75badf4bff5877a3876ddf9d73983514af7228c438c",
     "workbench/mux.py": "262bf23de74be12285fbc9b54516219aec0be4cdd47f6281fa582252d7606880",
     "workbench/node.py": "50e0a78a3e6a02a8f2855ce9bd180395eb94e115eab0a353f4db1cc636f7e98a",
     "workbench/project.py": "60c85f6c85d2d6e0be4939356e4c48066c1589235b26e8e9e6c99c2f6bf6d53a",
-    "workbench/prompt_optimizer.py": "bf8648e2abd33d286c6c05845ebf981291e053bdd275a5a1b747fa7478b02d46",
-    "workbench/t8_adapter.py": "cd23f2a82ac8172ed050f790a829efa9f5a24ffd7d92d553d784be7c90405a56"
+    "workbench/prompt_optimizer.py": "8e9636fa5aa526ea933c7aa6b8e248628c0a0869ee803c34240cf42bc6fca0dc",
+    "workbench/t8_adapter.py": "238f30247138830a0306b1180538ea461bc7cf1cb4d234f406bac7ca1f7ff497"
   }
 }

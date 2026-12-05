@@ -5,7 +5,7 @@ import copy
 import json
 import re
 
-RULE_VERSION = 'h3-faithful-text-v5'
+RULE_VERSION = 'h3-faithful-text-v6'
 MAX_TEXT = 100_000
 TAGS = re.compile(r'<(Picture|Video|Audio)\s+(\d+)\s*>')
 BASIC = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
@@ -39,7 +39,9 @@ only when the user explicitly described that relationship, such as [reference ge
 NEVER rewrite negation inside spoken dialogue, lyrics or visible text. A character saying '别走'
 must still say exactly '别走'. Preserve original words, language and order in <d>[Language] ...</d>.
 Preserve punctuation inside protected literals too: '你别走。' must include the final Chinese period.
-Keep quoted source content verbatim. Copy existing cut times and duration relationships without
+Keep quoted dialogue, lyrics, names and visible text verbatim. A quoted composition or camera/style
+description is a semantic production instruction, not visible writing; express its meaning normally.
+Copy existing cut times and duration relationships without
 inventing exact times. Keep existing shots; use [Shot 1] for an otherwise unstructured continuous shot.
 Write descriptions in English; keep dialogue, lyrics and visible text in their original language.
 If source reference labels exist or source already uses detailed_description, use these fields in order:
@@ -83,6 +85,12 @@ def protected_text(text):
     for pattern in (r'“([^”\n]+)”', r'「([^」\n]+)」', r'『([^』\n]+)』', r'"([^"\n]+)"'):
         for match in re.finditer(pattern, text):
             if not any(item.start() <= match.start() < item.end() for item in native):
+                # Quoting a composition does not request Chinese words to appear in the video.
+                tail=text[match.end():match.end()+24]
+                head=text[max(0,match.start()-40):match.start()]
+                visual=re.match(r'\s*的(?:完整|整体|自然|真实)?(?:构图|画面|镜头|风格|质感|感觉|效果)',tail)
+                literal=re.search(r'(?:说(?:道|着)?|台词|对白|歌词|字幕|文字|写着|写有|印着|标语|招牌|叫做?|名为|says?|reads?|lyrics?|text|caption|named)\s*[^。！？.!?\n]{0,16}$',head,re.I)
+                if visual and not literal:continue
                 spans.append((match.start(), match[1]))
     return [span for _, span in sorted(spans) if span]
 

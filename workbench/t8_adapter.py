@@ -10,6 +10,20 @@ from .prompt_optimizer import OptimizationError
 _CLOUD_BUSY = threading.Lock()
 
 
+def local_failure(error):
+    """Explain local failures without conflating them with a remote channel outage."""
+    reason=str(error).casefold()
+    if 'truncated/interrupted' in reason:
+        return '本地优化模型输出被截断或中断，未使用残缺提示词。请在 T8 配置中提高 local_max_tokens（最大输出），并确保 local_context_size（上下文）足够；未自动重试。'
+    if 'no final answer' in reason:
+        return '本地优化模型未返回最终回答。请检查 T8 的思考模式和最大输出限制；未自动重试。'
+    if 'context budget is too small' in reason or 'exceed' in reason and 'context' in reason:
+        return '本地优化模型上下文不足。请提高 T8 的 local_context_size（上下文），为原文、转换规则和输出共同预留空间；未自动重试。'
+    if any(word in reason for word in ('out of memory','cudamalloc failed','failed to allocate')):
+        return '本地优化模型加载或推理时内存／显存不足。请检查模型大小及 T8 的显存释放设置；未自动重试。'
+    return '本地优化模型请求失败，未进入视频生成。具体原因见此错误的前置异常；未自动重试。'
+
+
 def find_backend():
     import nodes
     cls = nodes.NODE_CLASS_MAPPINGS.get('MiniMaxH3PromptEnhancerT8')
@@ -67,8 +81,10 @@ class T8Backend:
                 result = self._cloud_complete(messages)
         except OptimizationError:
             raise
-        except Exception:
+        except Exception as error:
             self.check()  # Preserve ComfyUI's cancellation type rather than converting it to an error.
+            if self.local:
+                raise OptimizationError(local_failure(error)) from error
             raise OptimizationError('提示词优化请求失败或结果未确认；未自动重试，请检查 T8 渠道后重试。') from None
         self.check()
         return result
