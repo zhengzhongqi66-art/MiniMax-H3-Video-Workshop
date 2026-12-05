@@ -1,0 +1,388 @@
+// CPU-only DOM tests: no browser, GPU, ComfyUI server or operating-system UI.
+import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {Window} from 'happy-dom';import {createEditor} from '../../web/workbench/editor.js';
+const base=JSON.parse(readFileSync(new URL('../../example_workflows/H3-Workbench-QuickTest10.api.json',import.meta.url),'utf8'));
+function project(){const p=JSON.parse(base['12'].inputs.project_data);p.id='cpu-ui';p.assets=[{id:'a',kind:'image',name:'原图甲.png',file:'a.png'},{id:'b',kind:'image',name:'原图乙.png',file:'b.png'},{id:'voice',kind:'audio',name:'原声.mp3',file:'voice.mp3',duration:52,has_audio:true}];p.segments[0].prompt='<Picture 1> 是人，<Picture 2> 是商品。';p.segments[0].assignments=[{asset_id:'a'},{asset_id:'b'}];return p;}
+async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{}){
+ const win=new Window({url:'http://cpu.invalid',settings:{disableJavaScriptFileLoading:true}});
+ globalThis.window=win;globalThis.document=win.document;globalThis.FormData=win.FormData;
+ globalThis.requestAnimationFrame=win.requestAnimationFrame.bind(win);globalThis.cancelAnimationFrame=win.cancelAnimationFrame.bind(win);
+ beforeEditor(win);
+ const style=win.document.createElement('style');style.textContent=readFileSync(new URL('../../web/workbench/style.css',import.meta.url),'utf8');win.document.head.append(style);
+ const root=win.document.createElement('div');root.className='h3wb';win.document.body.append(root);
+ const calls=[];let saved=null,queued=0;
+ const editor=createEditor({root,initial,persist:p=>saved=structuredClone(p),queue:async()=>queued++,resize:()=>{},connected,
+  viewURL:file=>'/media/'+file,request:async(path,opts)=>{
+   calls.push({path,opts});if(path==='/models')return {latent_upscalers:[],samplers:['euler','heun','dpmpp_2m_sde'],schedulers:['simple','beta','karras','bong_tangent']};
+   if(path==='/upload'){const f=opts.body.get('file');return {id:'upload-'+calls.length,name:f.name,file:f.name,kind:f.name.endsWith('.wav')?'audio':'image'};}
+   if(path==='/preflight')return {frames:192,affected:[]};return {};
+  }});
+ await Promise.resolve();
+ const event=(el,type,extra={})=>{const e=new win.Event(type,{bubbles:true,cancelable:true});for(const [k,v]of Object.entries(extra))Object.defineProperty(e,k,{value:v});el.dispatchEvent(e);return e;};
+ const change=(selector,value)=>{const el=root.querySelector(selector);assert.ok(el,selector);el.value=value;event(el,'change');};
+ const close=async()=>{editor.destroy();await win.happyDOM.close();};
+ return {win,root,editor,calls,event,change,close,get saved(){return saved;},get queued(){return queued;}};
+}
+function transfer(files=[]){const values=new Map();return {files,effectAllowed:'',dropEffect:'',get types(){return [...values.keys(),...(files.length?['Files']:[])];},setData:(k,v)=>values.set(k,v),getData:k=>values.get(k)||'',clearData:()=>values.clear()};}
+function drop(h,origin,target,x=1){const dt=transfer();h.event(origin,'dragstart',{dataTransfer:dt});target.getBoundingClientRect=()=>({left:0,width:100,top:0,bottom:72});h.event(target,'dragover',{dataTransfer:dt,clientX:x,clientY:20});h.event(target,'drop',{dataTransfer:dt,clientX:x,clientY:20});return dt;}
+test('scoped external upload does not intercept node-body drops or duplicate uploads',async()=>{
+ const h=await harness();try{
+  const dt=transfer([new h.win.File(['pixels'],'test.png')]);
+  const outside=h.event(h.root.querySelector('[data-prompt]'),'drop',{dataTransfer:dt});assert.equal(outside.defaultPrevented,false);
+  assert.equal(h.calls.filter(x=>x.path==='/upload').length,0);
+  const inside=h.event(h.root.querySelector('[data-upload-zone]'),'drop',{dataTransfer:dt});assert.equal(inside.defaultPrevented,true);
+  await new Promise(r=>setTimeout(r,0));assert.equal(h.calls.filter(x=>x.path==='/upload').length,1);
+  assert.equal(h.editor.getProject().assets.length,4);
+ }finally{await h.close();}
+});
+test('library drag moves same-kind cards without copying or changing existing segment refs',async()=>{
+ const h=await harness();try{
+  const dt=drop(h,h.root.querySelector('[data-origin="library"][data-asset="b"]'),h.root.querySelector('[data-origin="library"][data-asset="a"]'));
+  assert.equal(dt.dropEffect,'move');assert.deepEqual(h.editor.getProject().assets.map(a=>a.id),['b','a','voice']);
+  assert.equal(h.editor.getProject().assets.length,3);assert.deepEqual(h.editor.getProject().segments[0].assignments.map(r=>r.asset_id),['a','b']);
+  assert.deepEqual([...h.root.querySelectorAll('[data-origin="library"]')].map(x=>x.dataset.asset),['b','a','voice']);
+  assert.equal(h.calls.filter(x=>x.path==='/upload').length,0);
+ }finally{await h.close();}
+});
+test('entire composer is a reference target; local reorder updates Pic numbers without editing prompt',async()=>{
+ const h=await harness();try{
+  const original=h.editor.getProject().segments[0].prompt;
+  drop(h,h.root.querySelector('[data-origin="library"][data-asset="voice"]'),h.root.querySelector('[data-prompt]'));
+  assert.equal(h.editor.getProject().segments[0].assignments.length,3);
+  drop(h,h.root.querySelector('[data-origin="segment"][data-asset="b"]'),h.root.querySelector('[data-origin="segment"][data-asset="a"]'));
+  const s=h.editor.getProject().segments[0];assert.deepEqual(s.assignments.map(r=>r.asset_id),['b','a','voice']);assert.equal(s.prompt,original);
+  assert.deepEqual([...h.root.querySelectorAll('[data-origin="segment"]')].map(x=>x.dataset.asset),['b','a','voice']);
+  assert.match(h.root.querySelector('[data-origin="segment"][data-asset="b"]').textContent,/图片1.*<Picture 1>/s);
+  assert.deepEqual(h.editor.getProject().assets.map(a=>a.id),['a','b','voice']);
+ }finally{await h.close();}
+});
+test('pointer drag starts on a thumbnail button and visibly reorders at scaled client coordinates',async()=>{
+ const h=await harness();try{
+  const source=h.root.querySelector('[data-origin="library"][data-asset="b"] img'),target=h.root.querySelector('[data-origin="library"][data-asset="a"]');
+  h.win.document.elementFromPoint=()=>target;target.getBoundingClientRect=()=>({left:200,width:36,top:50,bottom:86});
+  h.event(source,'pointerdown',{button:0,pointerId:1,clientX:270,clientY:60});
+  h.event(h.win,'pointermove',{pointerId:1,clientX:204,clientY:60});
+  assert.ok(target.classList.contains('drop-before'));assert.ok(h.win.document.querySelector('.h3wb-drag-preview'));
+  h.event(h.win,'pointerup',{pointerId:1,clientX:204,clientY:60});
+  assert.deepEqual([...h.root.querySelectorAll('[data-origin="library"]')].map(x=>x.dataset.asset),['b','a','voice']);
+  assert.equal(h.win.document.querySelector('.h3wb-drag-preview'),null);
+  assert.equal(h.editor.getProject().segments[0].prompt,project().segments[0].prompt);
+  assert.equal(h.calls.filter(x=>x.path==='/upload').length,0);
+ }finally{await h.close();}
+});
+test('pointer cancellation leaves local reference order and prompt intact',async()=>{
+ const h=await harness();try{
+  const source=h.root.querySelector('[data-origin="segment"][data-asset="b"] img'),target=h.root.querySelector('[data-origin="segment"][data-asset="a"]');
+  h.win.document.elementFromPoint=()=>target;target.getBoundingClientRect=()=>({left:0,width:100,top:0,bottom:72});
+  h.event(source,'pointerdown',{button:0,pointerId:2,clientX:200,clientY:20});h.event(h.win,'pointermove',{pointerId:2,clientX:1,clientY:20});
+  h.event(h.win,'pointercancel',{pointerId:2});
+  assert.deepEqual(h.editor.getProject().segments[0].assignments.map(r=>r.asset_id),['a','b']);assert.equal(h.editor.getProject().segments[0].prompt,project().segments[0].prompt);
+  assert.equal(h.win.document.querySelector('.h3wb-drag-preview'),null);
+ }finally{await h.close();}
+});
+test('external-controlled material assignments and sorting remain read-only',async()=>{
+ const h=await harness(project(),name=>name==='r2v_groups');try{
+  assert.equal(h.root.querySelector('[data-origin="library"]').getAttribute('draggable'),'false');
+  const dt=transfer();assert.equal(h.event(h.root.querySelector('[data-origin="library"]'),'dragstart',{dataTransfer:dt}).defaultPrevented,true);
+  assert.equal(h.editor.getProject().segments[0].assignments.length,2);
+ }finally{await h.close();}
+});
+test('library gives images half the width and four columns, with one-and-a-half rows and internal scrolling',async()=>{
+ const p=project();for(let i=0;i<30;i++)p.assets.push({id:'extra'+i,kind:'image',name:'very-long-original-'+i+'.png',file:'extra.png'});
+ const h=await harness(p);try{
+  const css=h.win.getComputedStyle(h.root.querySelector('.bin-items'));
+  assert.equal(css.gridAutoRows,'104px');assert.equal(css.gap,'8px 5px');assert.equal(parseInt(css.height),1.5*parseInt(css.gridAutoRows)+parseInt(css.gap));assert.equal(css.gridTemplateColumns,'repeat(4,72px)');assert.equal(css.overflowY,'scroll');
+  assert.equal(h.win.getComputedStyle(h.root.querySelector('.library')).gridTemplateColumns,'2fr 1fr 1fr');
+  for(const kind of ['video','audio']){const style=h.win.getComputedStyle(h.root.querySelector(`[data-kind="${kind}"] .bin-items`));assert.equal(style.gridTemplateColumns,'repeat(2,72px)');assert.equal(style.height,'164px');}
+  for(const media of h.root.querySelectorAll('.asset img,.asset video,.audio-mark')){const style=h.win.getComputedStyle(media);assert.equal(style.width,'72px');assert.equal(style.height,'72px');}
+  assert.equal(h.root.querySelectorAll('[data-origin="library"]').length,33);
+  assert.equal(h.root.textContent.includes('very-long-original'),false);assert.equal(h.root.textContent.includes('原图甲'),false);
+ }finally{await h.close();}
+});
+test('input and repeated refresh preserve prompt focus and media DOM',async()=>{
+ const h=await harness();try{
+  const image=h.root.querySelector('.asset img'),box=h.root.querySelector('[data-prompt]');box.focus();box.value+='最后一个字';h.event(box,'input');
+  h.editor.refresh();h.editor.refresh();assert.equal(h.root.querySelector('.asset img'),image);assert.equal(h.root.querySelector('[data-prompt]'),box);
+  assert.ok(h.win.document.activeElement===h.root.querySelector('[data-rich-prompt]'));h.editor.flush();assert.ok(h.saved.segments[0].prompt.endsWith('最后一个字'));
+ }finally{await h.close();}
+});
+test('ratio and MP sit next to duration, update actual settings, and retain advanced manual control',async()=>{
+ const h=await harness();try{
+  assert.equal(h.root.querySelector('.quick-size'),null);
+  assert.equal(h.root.querySelectorAll('[data-ratio]').length,1);assert.equal(h.root.querySelectorAll('[data-mp]').length,1);
+  const footer=h.root.querySelector('[data-duration]').closest('.composer-footer');assert.ok(footer.contains(h.root.querySelector('[data-ratio]')));assert.ok(footer.contains(h.root.querySelector('[data-mp]')));
+  assert.equal(h.root.querySelector('[data-ratio]').textContent.includes('Auto'),false);assert.equal(h.root.querySelector('datalist'),null);
+  h.change('[data-ratio]','16:9');h.change('[data-mp]','0.6');
+  let p=h.editor.getProject();assert.deepEqual([p.settings.width,p.settings.height],[1056,608]);assert.equal(h.root.querySelector('[data-mp]').value,'0.6');
+  h.change('[data-ratio]','9:16');p=h.editor.getProject();assert.deepEqual([p.settings.width,p.settings.height],[608,1056]);
+  h.change('[data-field="settings.width"]','1024');h.change('[data-field="settings.height"]','768');
+  assert.match(h.root.querySelector('[data-output-size]').textContent,/1024 × 768 · 自定义/);
+  assert.equal(h.root.querySelector('[data-ratio]').value,'custom');
+  h.change('[data-ratio]','1:1');assert.equal(h.root.querySelector('[data-ratio]').value,'1:1');h.change('[data-mp]','1.2');p=h.editor.getProject();assert.equal(p.settings.width,p.settings.height);assert.equal(p.ui.mp,1.2);
+  assert.equal(h.root.querySelector('[data-field="settings.high_steps"]'),null);
+ }finally{await h.close();}
+});
+test('MP typing has no browser suggestion popup and preserves the draft until committed',async()=>{
+ const h=await harness();try{
+  const box=h.root.querySelector('[data-mp]'),before=h.editor.getProject().settings;
+  assert.equal(box.hasAttribute('list'),false);assert.equal(box.autocomplete,'off');assert.equal(h.root.querySelector('datalist'),null);
+  box.focus();box.value='0.';h.event(box,'input');
+  const draft=box.value;h.editor.refresh();assert.equal(box.value,draft);
+  assert.deepEqual(h.editor.getProject().settings,before);assert.equal(h.win.document.activeElement,box);
+  assert.equal(h.win.document.querySelector('.h3wb-mention-menu'),null);
+  h.change('[data-mp]','0.6');assert.equal(h.editor.getProject().ui.mp,.6);
+ }finally{await h.close();}
+});
+test('ordinary parameter changes keep panel scroll, focus and the native widget viewport',async()=>{
+ const h=await harness();try{
+  h.root.scrollTop=350;h.root.scrollLeft=0;const box=h.root.querySelector('[data-mp]');box.focus();h.change('[data-mp]','0.8');
+  assert.equal(h.root.scrollTop,350);assert.equal(h.root.querySelector('[data-mp]'),box);assert.equal(h.win.document.activeElement,box);
+  h.change('[data-field="audio.mode"]','original');assert.equal(h.root.scrollTop,350);
+  const style=h.win.getComputedStyle(h.root);assert.equal(style.height,'100%');assert.equal(style.overflow,'auto');assert.equal(style.overflowAnchor,'none');
+ }finally{await h.close();}
+});
+test('shared lock controls are in main composer, validate source, and survive segment creation and restore',async()=>{
+ const h=await harness();try{
+  h.change('[data-field="audio.mode"]','original');
+  const source=h.root.querySelector('[data-field="audio.master"]');assert.ok(source.closest('.composer'));assert.equal(source.closest('[data-advanced]'),null);
+  assert.match(h.root.querySelector('[data-shared-audio]').textContent,/全片共用/);assert.throws(()=>h.editor.validate(),/锁定来源/);
+  h.root.querySelector('[data-action="generate"]').click();await Promise.resolve();assert.equal(h.queued,0);assert.equal(h.calls.filter(x=>x.path==='/preflight').length,0);
+  h.change('[data-field="audio.master"]','voice');h.change('[data-field="audio.source_in"]','0.25');assert.equal(h.editor.validate(),true);
+  h.root.querySelector('[data-action="add"]').click();const p=h.editor.getProject();assert.equal(p.segments.length,2);assert.deepEqual(p.audio,{mode:'original',master:'voice',source_in:.25});
+  h.editor.setProject(JSON.parse(JSON.stringify(p)));assert.equal(h.root.querySelector('[data-field="audio.master"]').value,'voice');
+  h.root.querySelector('[data-action="generate"]').click();await new Promise(r=>setTimeout(r,0));assert.equal(h.queued,1);
+ }finally{await h.close();}
+});
+test('ordinary assigned audio remains a per-segment reference and does not enable locking',async()=>{
+ const h=await harness();try{
+  h.root.querySelector('[data-origin="library"][data-asset="voice"] [data-action="assign"]').click();const p=h.editor.getProject();
+  assert.equal(p.audio.mode,'generate');assert.equal(p.audio.master,'');assert.ok(p.segments[0].assignments.some(r=>r.asset_id==='voice'));
+  assert.equal(h.root.querySelector('[data-field="audio.master"]'),null);assert.equal(h.editor.validate(),true);
+  assert.match(h.root.querySelector('[data-origin="segment"][data-asset="voice"]').textContent,/<Audio 1>/);
+ }finally{await h.close();}
+});
+test('sound has one main entry; a legacy per-segment mute is explicit and can be cleared',async()=>{
+ const p=project();p.segments[0].sound='mute';const h=await harness(p);try{
+  assert.equal(h.root.textContent.includes('本段声音补充'),false);
+  assert.equal(h.root.querySelector('[data-field="segment.sound"]'),null);
+  assert.equal(h.root.querySelector('[data-field="audio.mode"]').value,'segment-muted');
+  h.change('[data-field="audio.mode"]','generate');assert.equal(h.editor.getProject().segments[0].sound,'generate');assert.equal(h.editor.getProject().audio.mode,'generate');
+  assert.equal(h.root.querySelector('[data-field="audio.mode"]').options.length,3);
+ }finally{await h.close();}
+});
+test('@ picker replaces the query with the actual Picture tag and respects reordering',async()=>{
+ const h=await harness();try{
+  drop(h,h.root.querySelector('[data-origin="segment"][data-asset="b"]'),h.root.querySelector('[data-origin="segment"][data-asset="a"]'));
+  const box=h.root.querySelector('[data-prompt]');box.value='请让 @图片2 走近';box.focus();box.setSelectionRange(7,7);h.event(box,'input');
+  const menu=h.win.document.querySelector('.h3wb-mention-menu');assert.ok(menu);assert.match(menu.textContent,/图片2/);assert.equal(menu.querySelector('button').title,'<Picture 2>');
+  menu.querySelector('button').click();assert.equal(box.value,'请让 <Picture 2>  走近');assert.equal(h.editor.getProject().segments[0].prompt,box.value);
+  assert.equal(h.win.document.querySelector('.h3wb-mention-menu'),null);
+  const p=h.editor.getProject();assert.equal(p.segments[0].assignments[1].asset_id,'a');
+ }finally{await h.close();}
+});
+test('@ picker supports keyboard, composition, escaping and no-reference state',async()=>{
+ const h=await harness();try{
+  const box=h.root.querySelector('[data-prompt]');box.value='@';box.focus();box.setSelectionRange(1,1);h.event(box,'input');
+  h.event(box,'keydown',{key:'ArrowDown'});h.event(box,'keydown',{key:'Enter'});assert.equal(box.value,'<Picture 2> ');
+  box.value='@';box.setSelectionRange(1,1);h.event(box,'compositionstart');h.event(box,'input',{isComposing:true});assert.equal(h.win.document.querySelector('.h3wb-mention-menu'),null);
+  h.event(box,'compositionend');assert.ok(h.win.document.querySelector('.h3wb-mention-menu'));h.event(box,'keydown',{key:'Escape'});assert.equal(box.value,'@');
+  const p=h.editor.getProject();p.segments[0].assignments=[];h.editor.setProject(p);const empty=h.root.querySelector('[data-prompt]');empty.value='@';empty.setSelectionRange(1,1);h.event(empty,'input');
+  assert.match(h.win.document.querySelector('.h3wb-mention-menu').textContent,/先将素材加入本段/);
+ }finally{await h.close();}
+});
+test('mouse press selects a reference before canvas focus handling, removes @ and renders an atomic chip',async()=>{
+ const p=project();p.segments[0].prompt='前文 @ 后文';
+ const h=await harness(p,()=>false,win=>win.addEventListener('pointerdown',e=>e.stopPropagation(),true));try{
+  const source=h.root.querySelector('[data-prompt]'),rich=h.root.querySelector('[data-rich-prompt]');source.focus();source.setSelectionRange(4,4);h.event(rich,'input');
+  const menu=h.win.document.querySelector('.h3wb-mention-menu');assert.ok(menu);const row=menu.querySelectorAll('button')[1];
+  h.event(row.querySelector('img'),'pointerdown',{button:0});
+  assert.equal(source.value,'前文 <Picture 2>  后文');assert.equal(h.editor.getProject().segments[0].prompt,source.value);
+  assert.equal(rich.querySelector('[data-prompt-token]').dataset.tag,'<Picture 2>');assert.match(rich.textContent,/图片2/);assert.ok(!rich.textContent.includes('<Picture'));
+  assert.ok(h.win.document.activeElement===rich);assert.equal(h.win.document.querySelector('.h3wb-mention-menu'),null);
+ }finally{await h.close();}
+});
+test('two consecutive @ picks append two independent references and keep official clipboard text',async()=>{
+ const p=project();p.segments[0].prompt='';const h=await harness(p);try{
+  const source=h.root.querySelector('[data-prompt]'),rich=h.root.querySelector('[data-rich-prompt]');source.focus();
+  for(const ordinal of [1,2]){
+   const at=source.value.length;rich.append(h.win.document.createTextNode('@'));source.setSelectionRange(at+1,at+1); // select clamps to committed value; set the live range below.
+   const range=h.win.document.createRange();range.selectNodeContents(rich);range.collapse(false);h.win.getSelection().removeAllRanges();h.win.getSelection().addRange(range);h.event(rich,'input');
+   const menu=h.win.document.querySelector('.h3wb-mention-menu');assert.ok(menu);h.event(menu.querySelectorAll('button')[ordinal-1],'mousedown',{button:0});
+  }
+  assert.equal(source.value,'<Picture 1> <Picture 2> ');assert.equal(rich.querySelectorAll('[data-prompt-token]').length,2);
+  source.setSelectionRange(0,source.value.length);const copied=new Map();h.event(rich,'copy',{clipboardData:{setData:(k,v)=>copied.set(k,v)}});
+  assert.equal(copied.get('text/plain'),'<Picture 1> <Picture 2> ');
+ }finally{await h.close();}
+});
+test('token backspace is atomic and undo restores the original H3 reference',async()=>{
+ const p=project();p.segments[0].prompt='前<Picture 1>后';const h=await harness(p);try{
+  const source=h.root.querySelector('[data-prompt]'),rich=h.root.querySelector('[data-rich-prompt]');source.focus();source.setSelectionRange('前<Picture 1>'.length,'前<Picture 1>'.length);
+  h.event(rich,'keydown',{key:'Backspace'});assert.equal(source.value,'前后');
+  h.event(rich,'keydown',{key:'z',ctrlKey:true});assert.equal(source.value,'前<Picture 1>后');assert.equal(rich.querySelectorAll('[data-prompt-token]').length,1);
+  h.event(rich,'keydown',{key:'y',ctrlKey:true});assert.equal(source.value,'前后');
+ }finally{await h.close();}
+});
+test('plain-text paste preserves multiline H3 syntax and safely displays literal markup',async()=>{
+ const p=project();p.segments[0].prompt='';const h=await harness(p);try{
+  const source=h.root.querySelector('[data-prompt]'),rich=h.root.querySelector('[data-rich-prompt]');source.focus();source.setSelectionRange(0,0);
+  const text='第一行 <Picture 2>\n<d>台词</d>\n<script>alert(1)</script>';
+  h.event(rich,'paste',{clipboardData:{getData:()=>text}});assert.equal(source.value,text);assert.equal(h.editor.getProject().segments[0].prompt,text);assert.equal(rich.querySelector('script'),null);assert.equal(rich.querySelectorAll('[data-prompt-token]').length,1);
+  h.editor.refresh();assert.equal(source.value,text);assert.ok(h.win.document.activeElement===rich);
+ }finally{await h.close();}
+});
+test('menu highlighting scrolls only the menu and never scrollIntoView or ancestor panels',async()=>{
+ const h=await harness();try{
+  const source=h.root.querySelector('[data-prompt]'),rich=h.root.querySelector('[data-rich-prompt]');source.value='@';source.focus();source.setSelectionRange(1,1);h.event(rich,'input');
+  const menu=h.win.document.querySelector('.h3wb-mention-menu');menu.getBoundingClientRect=()=>({top:20,bottom:70});
+  for(const row of menu.querySelectorAll('button')){row.scrollIntoView=()=>{throw Error('must not scroll ancestors');};row.getBoundingClientRect=()=>({top:60,bottom:100});}
+  h.root.scrollTop=160;h.event(rich,'keydown',{key:'ArrowDown'});assert.ok(menu.scrollTop>0);assert.equal(h.root.scrollTop,160);
+  h.event(menu,'scroll');assert.ok(h.win.document.querySelector('.h3wb-mention-menu'));h.event(h.root,'scroll');assert.equal(h.win.document.querySelector('.h3wb-mention-menu'),null);
+ }finally{await h.close();}
+});
+test('rich prompt IME composition opens @ only after commit and undo treats Chinese input as one operation',async()=>{
+ const p=project();p.segments[0].prompt='';const h=await harness(p);try{
+  const source=h.root.querySelector('[data-prompt]'),rich=h.root.querySelector('[data-rich-prompt]');source.focus();
+  const end=()=>{const r=h.win.document.createRange();r.selectNodeContents(rich);r.collapse(false);h.win.getSelection().removeAllRanges();h.win.getSelection().addRange(r);};
+  h.event(rich,'compositionstart');rich.textContent='@';end();h.event(rich,'input',{isComposing:true});assert.equal(h.win.document.querySelector('.h3wb-mention-menu'),null);
+  h.event(rich,'compositionend');const menu=h.win.document.querySelector('.h3wb-mention-menu');assert.ok(menu);h.event(menu.querySelectorAll('button')[1],'pointerdown',{button:0});
+  h.event(rich,'compositionstart');rich.append(h.win.document.createTextNode('你'));end();h.event(rich,'input',{isComposing:true});
+  rich.lastChild.textContent='你好';end();h.event(rich,'compositionend');assert.equal(source.value,'<Picture 2> 你好');assert.equal(rich.querySelectorAll('[data-prompt-token]').length,1);
+  h.event(rich,'keydown',{key:'z',ctrlKey:true});assert.equal(source.value,'<Picture 2> ');
+ }finally{await h.close();}
+});
+test('prompt clipboard handling does not intercept copy from a different input',async()=>{
+ const h=await harness();try{
+  const source=h.root.querySelector('[data-prompt]');source.focus();source.setSelectionRange(0,source.value.length);
+  const mp=h.root.querySelector('[data-mp]');mp.focus();let copied=false;const event=h.event(mp,'copy',{clipboardData:{setData:()=>copied=true}});
+  assert.equal(copied,false);assert.equal(event.defaultPrevented,false);
+ }finally{await h.close();}
+});
+test('pasting @ opens the picker; inserting a line break closes a nonmatching query without losing text',async()=>{
+ const p=project();p.segments[0].prompt='';const h=await harness(p);try{
+  const source=h.root.querySelector('[data-prompt]'),rich=h.root.querySelector('[data-rich-prompt]');source.focus();
+  h.event(rich,'paste',{clipboardData:{getData:()=>'@'}});assert.ok(h.win.document.querySelector('.h3wb-mention-menu'));
+  h.event(rich,'keydown',{key:'Escape'});h.event(rich,'beforeinput',{inputType:'insertParagraph'});
+  assert.equal(source.value,'@\n');assert.equal(h.win.document.querySelector('.h3wb-mention-menu'),null);
+ }finally{await h.close();}
+});
+test('undo history stays inside its segment and external material order never rewrites prompt text',async()=>{
+ const p=project();p.segments.push({...structuredClone(p.segments[0]),id:'next',context:22,prompt:'第二段 <Picture 2>'});
+ const h=await harness(p);try{
+  const source=h.root.querySelector('[data-prompt]'),rich=h.root.querySelector('[data-rich-prompt]');source.focus();source.setSelectionRange(source.value.length,source.value.length);
+  h.event(rich,'paste',{clipboardData:{getData:()=>'新增'}});h.root.querySelector('[data-segment="1"]').click();
+  source.focus();h.event(rich,'keydown',{key:'z',ctrlKey:true});assert.equal(source.value,'第二段 <Picture 2>');
+  assert.equal(h.editor.getProject().segments[1].prompt,'第二段 <Picture 2>');
+ }finally{await h.close();}
+});
+test('main match/max control stays unique and advanced materials retain image, video and audio settings',async()=>{
+ const p=project();p.assets.push({id:'video',kind:'video',file:'ref.mp4',duration:3});p.segments[0].assignments.push({asset_id:'voice',source_in:1,source_out:2},{asset_id:'video',source_in:0,source_out:2});
+ const h=await harness(p);try{
+  const controls=h.root.querySelectorAll('[data-field="settings.ref_image_size"]');assert.equal(controls.length,1);assert.ok(controls[0].closest('.composer'));assert.equal(controls[0].closest('[data-advanced]'),null);
+  h.change('[data-field="settings.ref_image_size"]','match');assert.equal(h.editor.getProject().settings.ref_image_size,'match');
+  assert.equal(h.root.querySelector('[data-mention]'),null);
+  const details=h.root.querySelector('[data-assignment-details]');assert.ok(details.closest('[data-advanced]'));assert.match(details.textContent,/图片1/);assert.match(details.textContent,/音频1/);assert.match(details.textContent,/视频1/);
+  assert.ok(h.root.querySelector('[data-field="ref.0.fit"]'));assert.ok(h.root.querySelector('[data-field="ref.2.source_in"]'));assert.ok(h.root.querySelector('[data-field="ref.3.mode"]'));assert.ok(h.root.querySelector('[data-field="ref.3.reference_width"]'));
+ }finally{await h.close();}
+});
+test('advanced subheadings and their controls are indented beneath the top-level heading',async()=>{
+ const h=await harness();try{
+  const advanced=h.root.querySelector('[data-advanced]'),sections=advanced.querySelectorAll(':scope > details');assert.equal(sections.length,5);
+  for(const section of sections){assert.equal(h.win.getComputedStyle(section).marginLeft,'16px');assert.ok(section.querySelector('.settings-grid'));}
+  assert.notEqual(h.win.getComputedStyle(advanced).marginLeft,'16px');
+ }finally{await h.close();}
+});
+test('both material areas use the same top-right delete X with a red hover rule and correct deletion scope',async()=>{
+ const h=await harness();const original=globalThis.confirm;globalThis.confirm=()=>true;try{
+  for(const button of h.root.querySelectorAll('[data-action="delete-asset"],[data-action="unassign"]')){assert.ok(button.classList.contains('asset-remove'));assert.equal(button.textContent,'×');assert.equal(h.win.getComputedStyle(button).position,'absolute');assert.equal(h.win.getComputedStyle(button).right,'3px');}
+  const css=h.win.document.querySelector('style').textContent;assert.match(css,/asset-remove:hover[^}]*color:#ff6975/);
+  h.root.querySelector('[data-origin="segment"][data-asset="a"] .asset-remove').click();assert.equal(h.editor.getProject().assets.length,3);assert.equal(h.editor.getProject().segments[0].assignments.length,1);
+  h.root.querySelector('[data-origin="library"][data-asset="b"] .asset-remove').click();assert.equal(h.editor.getProject().assets.length,2);assert.equal(h.editor.getProject().segments[0].assignments.length,0);
+ }finally{globalThis.confirm=original;await h.close();}
+});
+test('reference canvas presets affect only assigned reference dimensions and survive serialization',async()=>{
+ const p=project();p.assets[0].width=1600;p.assets[0].height=1200;p.assets.push({id:'v',kind:'video',file:'source.mp4',duration:8,width:1920,height:1080,has_audio:true});p.segments[0].assignments.push({asset_id:'v',source_in:1,source_out:3});
+ const h=await harness(p);try{
+  const width=p.settings.width,height=p.settings.height,text=p.segments[0].prompt;
+  h.change('[data-reference-preset="2"]','512');h.change('[data-reference-preset="0"]','512');h.change('[data-field="ref.0.fit"]','crop');
+  let result=h.editor.getProject();assert.deepEqual([result.segments[0].assignments[2].reference_width,result.segments[0].assignments[2].reference_height],[512,288]);assert.deepEqual([result.segments[0].assignments[0].reference_width,result.segments[0].assignments[0].reference_height],[512,384]);
+  assert.equal(result.settings.width,width);assert.equal(result.settings.height,height);assert.equal(result.segments[0].prompt,text);assert.equal(result.segments[0].assignments[2].source_in,1);
+  h.editor.setProject(JSON.parse(JSON.stringify(result)));assert.equal(h.root.querySelector('[data-reference-preset="2"]').value,'512');
+  h.change('[data-field="ref.2.reference_width"]','640');result=h.editor.getProject();assert.equal(result.segments[0].assignments[2].reference_height,288);
+  h.change('[data-reference-preset="2"]','output');assert.equal(h.editor.getProject().segments[0].assignments[2].reference_width,0);
+ }finally{await h.close();}
+});
+test('prompt reference tokens use the requested blue accent',async()=>{
+ const h=await harness();try{const token=h.root.querySelector('[data-prompt-token]');assert.ok(token);assert.match(h.win.getComputedStyle(token).color,/163|a3cfff/);}finally{await h.close();}
+});
+test('default image and video references keep native aspect without implicit padding',async()=>{
+ const p=project();p.assets[0].width=1024;p.assets[0].height=1536;
+ p.assets.push({id:'v',kind:'video',file:'source.mp4',duration:3});p.segments[0].assignments.push({asset_id:'v'});
+ const h=await harness(p);try{
+  assert.match(h.root.querySelector('[data-reference-preset="0"] option[value="output"]').textContent,/原比例/);
+  assert.equal(h.root.querySelector('[data-field="ref.0.reference_width"]').value,'0');
+  assert.equal(h.root.querySelector('[data-field="ref.0.fit"]').disabled,true);
+  assert.equal(h.root.querySelector('[data-field="ref.2.fit"]').disabled,true);
+  assert.equal(h.root.querySelector('[data-field="ref.2.reference_width"]').value,'0');
+  h.change('[data-reference-preset="0"]','768');
+  assert.deepEqual([h.editor.getProject().segments[0].assignments[0].reference_width,h.editor.getProject().segments[0].assignments[0].reference_height],[512,768]);
+  assert.equal(h.root.querySelector('[data-field="ref.0.fit"]').disabled,false);
+  h.change('[data-reference-preset="0"]','output');
+  assert.equal(h.root.querySelector('[data-field="ref.0.fit"]').disabled,true);
+  assert.equal(h.editor.getProject().settings.width,p.settings.width);
+  assert.equal(h.editor.getProject().segments[0].prompt,p.segments[0].prompt);
+ }finally{await h.close();}
+});
+test('director never mounts a final video player, including legacy videos returned from history',async()=>{
+ const h=await harness();try{
+  h.editor.result({h3_workbench:[{seed:'42',complete:true,frames:192,delivery:'image_audio'}],videos:[{filename:'legacy.mp4',subfolder:'old'}]});
+  assert.equal(h.root.querySelector('[data-preview]'),null);assert.equal(h.root.querySelector('video[controls]'),null);
+  assert.match(h.root.querySelector('[data-status]').textContent,/下游保存视频/);
+  const mode=h.root.querySelector('[data-field="settings.output_mode"]');assert.match(mode.textContent,/创建视频 → 保存视频/);
+ }finally{await h.close();}
+});
+test('dropping an already assigned asset on another segment selects it without duplicating or losing its prompt',async()=>{
+ const p=project();p.segments.push({...structuredClone(p.segments[0]),id:'second',context:22,prompt:'第二段 <Picture 1>'});
+ const h=await harness(p);try{
+  drop(h,h.root.querySelector('[data-origin="library"][data-asset="a"]'),h.root.querySelector('[data-segment="1"]'));
+  h.editor.flush();assert.equal(h.saved.ui.selected,1);assert.equal(h.root.querySelector('[data-prompt]').value,'第二段 <Picture 1>');
+  assert.equal(h.editor.getProject().segments[1].assignments.length,2);
+ }finally{await h.close();}
+});
+test('a drop carrying both internal MIME and Files never uploads a duplicate',async()=>{
+ const h=await harness();try{
+  const dt=transfer([new h.win.File(['pixels'],'unwanted.png')]);
+  h.event(h.root.querySelector('[data-origin="library"][data-asset="a"]'),'dragstart',{dataTransfer:dt});
+  h.event(h.root.querySelector('.composer'),'drop',{dataTransfer:dt,clientX:1,clientY:1});await Promise.resolve();
+  assert.equal(h.calls.filter(x=>x.path==='/upload').length,0);assert.equal(h.editor.getProject().assets.length,3);assert.equal(h.editor.getProject().segments[0].assignments.length,2);
+ }finally{await h.close();}
+});
+test('sampling menus use server options, preserve saved selections and constrain SelfLift',async()=>{
+ const p=project();p.settings.selflift=false;p.settings.sampler='dpmpp_2m_sde';p.settings.scheduler='karras';
+ const h=await harness(p);try{
+  const sampler=()=>h.root.querySelector('[data-field="settings.sampler"]');
+  const scheduler=()=>h.root.querySelector('[data-field="settings.scheduler"]');
+  assert.deepEqual([...sampler().options].map(o=>o.value),['euler','heun','dpmpp_2m_sde']);
+  assert.deepEqual([...scheduler().options].map(o=>o.value),['simple','beta','karras','bong_tangent']);
+  assert.equal(sampler().value,'dpmpp_2m_sde');assert.equal(scheduler().value,'karras');
+  const toggle=h.root.querySelector('[data-field="settings.selflift"]');toggle.checked=true;h.event(toggle,'change');
+  assert.equal(sampler().value,'euler');assert.equal(sampler().options[1].disabled,true);
+  assert.equal(scheduler().disabled,false);assert.equal(scheduler().value,'karras');
+  const off=h.root.querySelector('[data-field="settings.selflift"]');off.checked=false;h.event(off,'change');
+  assert.equal(sampler().options[1].disabled,false);
+ }finally{await h.close();}
+});
+test('external sampler and sigma inputs own their respective sampling controls',async()=>{
+ const p=project();p.settings.selflift=false;
+ const h=await harness(p,name=>['sampler','sigmas'].includes(name));try{
+  assert.equal(h.root.querySelector('[data-field="settings.sampler"]').disabled,true);
+  assert.equal(h.root.querySelector('[data-field="settings.scheduler"]').disabled,true);
+  assert.equal(h.root.querySelector('[data-field="settings.steps"]').disabled,true);
+ }finally{await h.close();}
+});
+test('dropping multiple external types in the library uploads once each and keeps categories separate',async()=>{
+ const h=await harness();try{
+  const dt=transfer([new h.win.File(['pixels'],'new.png'),new h.win.File(['audio'],'new.wav')]);h.event(h.root.querySelector('[data-upload-zone]'),'drop',{dataTransfer:dt});
+  await new Promise(r=>setTimeout(r,0));assert.equal(h.calls.filter(x=>x.path==='/upload').length,2);
+  assert.equal(h.root.querySelectorAll('[data-kind="image"] .asset').length,3);assert.equal(h.root.querySelectorAll('[data-kind="audio"] .asset').length,2);
+ }finally{await h.close();}
+});

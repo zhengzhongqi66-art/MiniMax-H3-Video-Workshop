@@ -1,0 +1,21 @@
+{
+  "base_repository": "https://github.com/AIMixer/ComfyUI_MiniMaxH3_Director",
+  "base_commit": "e3cdb7508244c2e41cce6467fee34a732c3eddb1",
+  "base_license": "Apache-2.0",
+  "vendor_repository": "https://github.com/Songssx/ComfyUI-MiniMaxH3-TimelineDirector",
+  "vendor_commit": "050226d37d25e20d878b47bdf92c8f912afccdaa",
+  "vendor_license": "GPL-3.0",
+  "modified_entrypoints": [
+    "__init__.py",
+    "pyproject.toml",
+    "README.md",
+    "requirements.txt"
+  ],
+  "new_implementation": [
+    "workbench/",
+    "web/workbench/"
+  ],
+  "vendor_modifications": "LICENSES/THIRD_PARTY_MODIFICATIONS.md",
+  "registry_publisher": null,
+  "models_included": false
+}

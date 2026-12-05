@@ -1,0 +1,58 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+input/
+output/
+temp/
+runtime/
+*.log
+node_modules/
+coverage/
+
+# Local workspace data, exports and backups
+/.local/
+/media/
+/artifacts/
+/releases/
+/backups/
+/tmp/
+.cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Credentials and machine-specific configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Model weights stay in the ComfyUI installation
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.onnx
+
+# OS and editor temporary files
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Local development notes
+/AGENTS.md
+/BASELINE.json
+/VALIDATION.json
+/docs/

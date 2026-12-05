@@ -1,0 +1,2 @@
+# Uses existing ComfyUI runtime dependencies: torch, numpy, Pillow, av, aiohttp.
+# No Ultralytics, LLM, or face-processing dependencies are installed for v1.

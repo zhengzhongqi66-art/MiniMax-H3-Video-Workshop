@@ -1,0 +1,19 @@
+MiniMax H3 视频工坊
+
+This derivative work starts from AIMixer/ComfyUI_MiniMaxH3_Director,
+commit e3cdb7508244c2e41cce6467fee34a732c3eddb1, Apache License 2.0.
+The original license is retained in LICENSES/Apache-2.0.txt. Unmodified
+upstream source files retain their original copyright and license.
+
+The bundled Songssx runtime comes from
+Songssx/ComfyUI-MiniMaxH3-TimelineDirector,
+commit 050226d37d25e20d878b47bdf92c8f912afccdaa, GNU GPL version 3.
+Its license is retained in LICENSES/GPL-3.0.txt. Its bundled
+SelfLift notices are retained under vendor/av_runtime/selflift_runtime/.
+
+Changes in this fork: separate node identity and editor; project/segment
+compiler; prepared-model sampling boundary; input/output adapters; exact
+visible-window continuation; atomic recovery checkpoints; portable project
+API and user-facing workflow. The combined derivative is distributed under
+GPLv3, with original permissive notices preserved. No upstream endorsement
+is implied. Models and user media are not included in this distribution.
