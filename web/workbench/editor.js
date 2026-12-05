@@ -5,6 +5,7 @@ import {attachDragAndDrop} from './drag.js';
 import {attachMentions} from './mentions.js';
 import {attachPrompt} from './prompt.js';
 import {resolveSize,selectedSize,referenceCanvas,referencePreset} from './resolution.js';
+import {timelineZoom,rulerMarks} from './timeline.js';
 export const FPS=24;
 export const align=n=>5+17*Math.ceil((Math.max(5,Math.round(Number(n)))-5)/17);
 const uid=()=>crypto.randomUUID().replaceAll('-','');
@@ -21,6 +22,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
    restored.segments.forEach(s=>migrateLegacyMentions(restored,s));return restored;
  }
  let project=viewProject(initial),selected=project.ui?.selected||0,unit=project.ui?.unit||'seconds',view=project.ui?.view||'tabs';
+ let zoom=timelineZoom(project.ui?.timeline_zoom);
  let status='草稿',error=false,upscalers=[],samplers=[],schedulers=[],lastReport=null;let detailsOpen=false;
  let saveTimer=null,disposed=false,dragCleanup=null,mentions=null,promptEditor=null;
  const asset=id=>project.assets.find(a=>a.id===id),seg=()=>project.segments[selected];
@@ -28,7 +30,19 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  const label=a=>libraryName(project,a);
  const localLabel=a=>segmentName(project,seg(),a);
  function flush(){if(saveTimer===null)return;clearTimeout(saveTimer);saveTimer=null;if(!disposed)persist(project);}
- function save(){project.ui={...project.ui,selected,unit,view};project.settings.selected_segment=seg().id;clearTimeout(saveTimer);saveTimer=setTimeout(flush,500);}
+ function save(){project.ui={...project.ui,selected,unit,view,timeline_zoom:zoom};project.settings.selected_segment=seg().id;clearTimeout(saveTimer);saveTimer=setTimeout(flush,500);}
+ function drawTimeline(previousZoom=zoom){
+   const viewport=root.querySelector('[data-timeline-viewport]'),content=root.querySelector('[data-timeline-content]');
+   if(!viewport||!content)return;
+   const left=viewport.scrollLeft/previousZoom*zoom;
+   content.style.width=zoom*100+'%';
+   const frames=project.segments.reduce((n,x)=>n+x.frames-x.context,0);
+   const width=(viewport.clientWidth||root.clientWidth||800)*zoom;
+   const marks=rulerMarks(frames,width,unit);
+   updateDOM(root.querySelector('[data-timeline-ruler]'),marks.map((mark,i)=>`<span class="timeline-tick ${mark.major?'major':''} ${i===0?'first':i===marks.length-1?'last':''}" style="left:${mark.frame/frames*100}%">${mark.label?`<span>${mark.label}</span>`:''}</span>`).join(''));
+   root.querySelector('[data-timeline-scale]').textContent=zoom===1?'适应':Number(zoom.toFixed(2))+'×';
+   viewport.scrollLeft=left;
+ }
  function message(text,bad=false){if(status===text&&error===bad)return;status=text;error=bad;const el=root.querySelector('[data-status]');if(el){el.textContent=text;el.classList.toggle('error',bad);}}
  function displayPrompt(){return seg().prompt;}
  function storePrompt(text){
@@ -80,13 +94,14 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
       const url=escape(viewURL(a.file));return `<div class="asset" draggable="${!groups}" data-origin="library" data-asset="${escape(a.id)}"><button data-action="assign" data-id="${escape(a.id)}" ${groups?'disabled':''}>${kind==='image'?`<img src="${url}" alt="${escape(label(a))}" draggable="false" loading="lazy">`:kind==='video'?`<video src="${url}" draggable="false" muted preload="metadata"></video>`:'<span class="audio-mark">♫</span>'}<span class="name">${escape(label(a))}</span><span class="duration">${a.duration?Number(a.duration).toFixed(1)+'s':'图片'}</span></button><button class="remove asset-remove" type="button" draggable="false" aria-label="删除${escape(label(a))}" data-action="delete-asset" data-id="${escape(a.id)}">×</button></div>`;
     }).join('')}</div></section>`).join('')}</div><div class="upload-hint">拖入图片、视频或音频 · 库内拖动排序，拖到本段素材进行分配</div></section>
     <div class="row spread"><div class="row"><button data-action="tabs" aria-pressed="${view==='tabs'}">分段</button><button data-action="timeline" aria-pressed="${view==='timeline'}">时间轴</button></div><div class="row"><label>编辑单位 <select data-unit>${option('seconds','秒',unit)}${option('frames','帧',unit)}</select></label><button data-action="add" ${groups?'disabled':''}>＋ 下一段</button></div></div>
-    <div class="${view==='tabs'?'segment-tabs':'timeline'}" data-segments>${project.segments.map((x,i)=>`<button data-segment="${i}" data-action="select" aria-pressed="${i===selected}" ${view==='timeline'?`style="left:${starts[i]/sum*100}%;width:${x.frames/sum*100}%;z-index:${i===selected?2:1}"`:''}>片段 ${i+1} <span>${fmt(x.frames)}</span>${view==='timeline'&&!groups?`<span class="resize" data-resize="${i}"></span>`:''}</button>`).join('')}</div>
+    ${view==='timeline'?`<div class="row spread timeline-tools"><span class="muted">时间轴（${unit==='frames'?'帧':'秒'}）</span><label>缩放 <input data-timeline-zoom type="range" min="1" max="8" step="0.25" value="${zoom}" aria-label="时间轴缩放"><output data-timeline-scale>适应</output></label></div><div class="timeline-viewport" data-timeline-viewport tabindex="0" aria-label="片段时间轴"><div data-timeline-content style="width:${zoom*100}%"><div class="timeline-ruler" data-timeline-ruler aria-hidden="true"></div>`:''}
+    <div class="${view==='tabs'?'segment-tabs':'timeline'}" data-segments>${project.segments.map((x,i)=>`<button data-segment="${i}" data-action="select" aria-pressed="${i===selected}" ${view==='timeline'?`style="left:${starts[i]/sum*100}%;width:${x.frames/sum*100}%;z-index:${i===selected?2:1}"`:''}>片段 ${i+1} <span>${fmt(x.frames)}</span>${view==='timeline'&&!groups?`<span class="resize" data-resize="${i}"></span>`:''}</button>`).join('')}</div>${view==='timeline'?'</div></div>':''}
     <div class="row spread muted"><span>片段 ${selected+1} · ${fmt(begin)} - ${fmt(begin+s.frames)}</span><span>全片 ${fmt(sum)} · ${project.segments.length} 段</span></div>
     <div class="hint">连续分段衔接：本段时长包含 ${s.context} 帧重复前缀，新增 ${s.frames-s.context} 帧；前段画面保留，只去掉本段重复开头。${project.migrated_from===1?' 旧项目已迁移，原时长数值保留，全片时长现扣除衔接重复量。':''}</div>
     ${groups?'<div class="hint">素材组由外接节点提供；本地段落只读，执行时使用外部有效计划。</div>':''}
     <div class="composer" data-segment-materials><div class="row spread"><span class="muted">本段素材</span><div class="row"><label>参考图尺寸 <select data-field="settings.ref_image_size" ${groups?'disabled':''}>${option('match','match',current.ref_image_size)}${option('max','max',current.ref_image_size)}</select></label><button data-action="remove-segment" ${groups||project.segments.length<2?'disabled':''}>删除本段</button></div></div>
       <div class="assigned" data-drop>${s.assignments.map(r=>asset(r.asset_id)).filter(Boolean).map(a=>`<span class="chip" draggable="${!groups}" data-origin="segment" data-asset="${escape(a.id)}"><button data-action="mention" data-id="${escape(a.id)}">${a.kind==='image'?`<img class="reference-thumb" src="${escape(viewURL(a.file))}" alt="${escape(localLabel(a))}" draggable="false" loading="lazy">`:a.kind==='video'?`<video class="reference-thumb" src="${escape(viewURL(a.file))}" muted draggable="false" preload="metadata"></video>`:'<span class="reference-thumb">♫</span>'}<span>${escape(localLabel(a))}</span><small>${escape(referenceBadge(project,s,a))}</small></button><button class="ref-remove asset-remove" type="button" draggable="false" data-action="unassign" data-id="${escape(a.id)}" ${groups?'disabled':''} aria-label="移除本段素材">×</button></span>`).join('')||'<span class="muted">从素材库拖到这整块区域即可加入本段</span>'}</div>
-      <div class="prompt-wrap"><div class="row spread"><span class="muted">本段描述</span>${check('prompt_optimization','提示词优化')}</div>${current.prompt_optimization?`<div class="hint" data-optimizer-status>${connected('prompt_optimizer')?'已连接 T8 共享配置 · 生成时优化，原稿保留':'请将 T8 LLM Provider Config 连接到 prompt_optimizer'}</div>`:''}<div data-rich-prompt tabindex="0" class="prompt-editor" contenteditable="${!groups}" role="textbox" aria-label="本段描述" aria-multiline="true" data-placeholder="描述这一段发生什么，输入 @ 选择参考素材"></div><textarea data-prompt hidden tabindex="-1" aria-hidden="true" ${groups?'disabled':''}>${escape(displayPrompt())}</textarea></div>
+      <div class="prompt-wrap"><div class="row spread"><span class="muted">本段描述</span>${check('prompt_optimization','提示词优化')}</div>${current.prompt_optimization?`<div class="hint" data-optimizer-status>${connected('prompt_optimizer')?'已连接提示词优化':'请将 T8 LLM Provider Config 连接到 prompt_optimizer'}</div>`:''}<div data-rich-prompt tabindex="0" class="prompt-editor" contenteditable="${!groups}" role="textbox" aria-label="本段描述" aria-multiline="true" data-placeholder="描述这一段发生什么，输入 @ 选择参考素材"></div><textarea data-prompt hidden tabindex="-1" aria-hidden="true" ${groups?'disabled':''}>${escape(displayPrompt())}</textarea></div>
       <div class="row spread composer-footer"><div class="row"><span>本段${unit==='frames'?'帧数':'秒数'}</span><input data-duration type="number" min="${unit==='frames'?5:.2}" step="${unit==='frames'?17:.1}" value="${unit==='frames'?s.frames:(s.frames/24).toFixed(3)}" ${groups?'disabled':''}><span class="muted">实际 ${s.frames} 帧 · ${(s.frames/24).toFixed(3)} 秒</span></div><label>比例 <select data-ratio>${option('custom','自定义',size.custom?'custom':size.ratio)}${[['1:1','1:1（方形）'],['2:3','2:3（竖版照片）'],['3:2','3:2（横版照片）'],['3:4','3:4（竖版标准）'],['4:3','4:3（标准）'],['9:16','9:16（竖屏）'],['16:9','16:9（宽屏）'],['21:9','21:9（超宽）']].map(([r,label])=>option(r,label,size.custom?'custom':size.ratio)).join('')}</select></label><label>百万像素 <input data-mp type="number" value="${Number(size.mp.toFixed(4))}" min=".1" max="16" step=".1" autocomplete="off" inputmode="decimal" title="MP×1024²，宽高按32对齐；建议0.4、0.6、0.8、0.9、1.0、1.2"></label><label>声音方式 <select data-field="audio.mode">${option('generate','生成声音',soundMode)}${option('original','锁定原音',soundMode)}${option('mute','静音',soundMode)}${soundMode==='segment-muted'?option('segment-muted','本段静音（旧设置）',soundMode):''}</select></label></div><div class="size-readout muted" data-output-size>全片 ${current.width} × ${current.height}${size.custom?' · 自定义':''} · 24fps</div>
       ${audio.mode==='original'?`<div class="shared-audio" data-shared-audio><div class="row"><span class="badge">全片共用</span><label>锁定来源 <select data-field="audio.master">${option('',hasVideoSoundtrack(project)?'参考视频原声时间线':'请选择锁定来源…',audio.master)}${project.assets.filter(a=>a.kind==='audio'||(a.kind==='video'&&a.has_audio)).map(a=>option(a.id,label(a),audio.master)).join('')}</select></label><label>源入点（秒）${input('audio.source_in',audio.source_in,'number','min="0" step=".001"')}</label></div><div class="hint">各段按全片时间自动取音，新增片段继承；不会逐段从零播放。段内音频素材仍作为普通参考。</div>${soundIssue?`<div class="error" role="alert">${escape(soundIssue)}</div>`:''}</div>`:''}
     </div>
@@ -104,19 +119,20 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
    root.querySelectorAll('details').forEach(d=>{const key=d.querySelector('summary')?.textContent;if(oldDetails.has(key)&&d.open!==oldDetails.get(key))d.open=oldDetails.get(key);});
    if(lift){root.querySelectorAll('[data-field^="settings."]').forEach(el=>{if(['selflift','low_steps','lowres_scale','upscaler','rho','w_min','w_max','unload_upscaler','highres_tiling'].includes(el.dataset.field.split('.')[1]))el.disabled=true;});}
    if(groups){root.querySelectorAll('[data-assignment-details] input,[data-assignment-details] select').forEach(el=>el.disabled=true);}
-   promptEditor?.sync();mentions?.refresh();
+   promptEditor?.sync();mentions?.refresh();drawTimeline();
    root.scrollTop=scrollTop;root.scrollLeft=scrollLeft;
    resize();
  }
  const listeners=[];
  function listen(type,fn,capture=false){root.addEventListener(type,fn,capture);listeners.push([type,fn,capture]);}
- listen('input',e=>{if(e.target.matches('[data-prompt]'))storePrompt(e.target.value);else if(e.target.matches('input'))e.target._h3Draft=true;});
+ listen('input',e=>{if(e.target.matches('[data-timeline-zoom]')){const previous=zoom;zoom=timelineZoom(e.target.value);save();drawTimeline(previous);}else if(e.target.matches('[data-prompt]'))storePrompt(e.target.value);else if(e.target.matches('input'))e.target._h3Draft=true;});
  listen('focusout',e=>{if(e.target.matches('[data-prompt]'))flush();});
  listen('toggle',e=>{if(e.target.hasAttribute('data-advanced'))detailsOpen=e.target.open;resize();},true);
  listen('change',e=>{
    const el=e.target,s=seg(),current=st(),audio=project.audio;
    el._h3Draft=false;
    if(el.matches('[data-prompt]'))return;
+   if(el.matches('[data-timeline-zoom]')){const previous=zoom;zoom=timelineZoom(el.value);save();drawTimeline(previous);return;}
    if(el.matches('[data-unit]')){unit=el.value;save();render();return;}
    if(el.matches('[data-duration]')){s.frames=align(Number(el.value)*(unit==='frames'?1:24));save();message('段落时长已修改，需重新生成。');render();return;}
    if(el.matches('[data-reference-preset]')){
@@ -211,9 +227,11 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  promptEditor=attachPrompt({root,items:mentionItems,changed:storePrompt});
  mentions=attachMentions({root,items:mentionItems,prompt:promptEditor});
  request('/models').then(x=>{if(disposed)return;upscalers=x.latent_upscalers||[];samplers=x.samplers||[];schedulers=x.schedulers||[];render();}).catch(e=>{if(!disposed)message(e.message,true);});
+ const timelineObserver=typeof window.ResizeObserver==='function'?new window.ResizeObserver(()=>{if(!disposed)drawTimeline();}):null;
+ timelineObserver?.observe(root);
  render();save();flush();
- return {setProject(value){dragCleanup?.();clearTimeout(saveTimer);if(value.id!==project.id){lastReport=null;}project=viewProject(value);selected=Math.min(value.ui?.selected||0,value.segments.length-1);unit=value.ui?.unit||unit;view=value.ui?.view||view;render();save();flush();},
-         flush,validate,destroy(){flush();disposed=true;clearTimeout(saveTimer);dragCleanup?.();dnd.destroy();mentions.destroy();promptEditor.destroy();for(const [type,fn,capture]of listeners)root.removeEventListener(type,fn,capture);root.querySelectorAll('video,audio').forEach(el=>el.pause());},
+ return {setProject(value){dragCleanup?.();clearTimeout(saveTimer);if(value.id!==project.id){lastReport=null;}project=viewProject(value);selected=Math.min(value.ui?.selected||0,value.segments.length-1);unit=value.ui?.unit||unit;view=value.ui?.view||view;zoom=timelineZoom(value.ui?.timeline_zoom);render();save();flush();},
+         flush,validate,destroy(){flush();disposed=true;clearTimeout(saveTimer);timelineObserver?.disconnect();dragCleanup?.();dnd.destroy();mentions.destroy();promptEditor.destroy();for(const [type,fn,capture]of listeners)root.removeEventListener(type,fn,capture);root.querySelectorAll('video,audio').forEach(el=>el.pause());},
          refresh:render,getProject:()=>clone(project),message,
          result(output){const report=output.h3_workbench?.[0];if(report){if(report.project_id&&report.project_id!==project.id)return;lastReport=report;project.settings.seed=report.seed;save();message(report.complete?'生成完成 · '+report.frames+' 帧，请在下游保存视频':'当前片段完成；后续需补跑。');}
            render();},

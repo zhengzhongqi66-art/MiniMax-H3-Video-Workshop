@@ -25,6 +25,41 @@ async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{}
 }
 function transfer(files=[]){const values=new Map();return {files,effectAllowed:'',dropEffect:'',get types(){return [...values.keys(),...(files.length?['Files']:[])];},setData:(k,v)=>values.set(k,v),getData:k=>values.get(k)||'',clearData:()=>values.clear()};}
 function drop(h,origin,target,x=1){const dt=transfer();h.event(origin,'dragstart',{dataTransfer:dt});target.getBoundingClientRect=()=>({left:0,width:100,top:0,bottom:72});h.event(target,'dragover',{dataTransfer:dt,clientX:x,clientY:20});h.event(target,'drop',{dataTransfer:dt,clientX:x,clientY:20});return dt;}
+test('timeline zoom is view-only and survives scrolling, switching views and restore',async()=>{
+ const p=project();p.segments.push({...structuredClone(p.segments[0]),id:'next',context:22});
+ const h=await harness(p);try{
+  const before=h.editor.getProject();assert.equal(h.root.querySelector('[data-timeline-zoom]'),null);
+  h.root.querySelector('[data-action="timeline"]').click();
+  const slider=h.root.querySelector('[data-timeline-zoom]'),viewport=h.root.querySelector('[data-timeline-viewport]');
+  assert.equal(slider.value,'1');assert.equal(h.root.querySelector('[data-timeline-ruler] .first').textContent,'0');
+  const frames=p.segments.reduce((n,s)=>n+s.frames-s.context,0);
+  assert.equal(h.root.querySelector('[data-timeline-ruler] .last').textContent,String(Number((frames/24).toFixed(3))));
+  slider.value='4';h.event(slider,'input');viewport.scrollLeft=360;
+  assert.equal(h.root.querySelector('[data-timeline-content]').style.width,'400%');
+  h.root.querySelector('[data-segment="1"]').click();assert.equal(viewport.scrollLeft,360);
+  assert.deepEqual(h.editor.getProject().segments,before.segments);
+  assert.deepEqual(h.editor.getProject().settings,{...before.settings,selected_segment:'next'});
+  h.change('[data-unit]','frames');assert.equal(h.root.querySelector('[data-timeline-ruler] .last').textContent,String(frames));
+  h.root.querySelector('[data-action="tabs"]').click();assert.equal(h.root.querySelector('[data-timeline-zoom]'),null);
+  h.root.querySelector('[data-action="timeline"]').click();assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'4');
+  const saved=h.editor.getProject();h.editor.setProject(saved);assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'4');
+  assert.equal(saved.ui.timeline_zoom,4);
+ }finally{await h.close();}
+});
+
+test('zoomed timeline resizing uses the full track width and cancellation preserves duration',async()=>{
+ const h=await harness();try{
+  h.root.querySelector('[data-action="timeline"]').click();h.change('[data-timeline-zoom]','4');
+  const track=h.root.querySelector('[data-segments]');track.getBoundingClientRect=()=>({width:1600});
+  const before=h.editor.getProject().segments[0].frames,handle=h.root.querySelector('[data-resize="0"]');
+  h.event(handle,'pointerdown',{pointerId:1,clientX:0});h.event(h.win,'pointermove',{pointerId:1,clientX:400});h.event(h.win,'pointerup',{pointerId:1});
+  const expected=5+17*Math.ceil((before*1.25-5)/17);assert.equal(h.editor.getProject().segments[0].frames,expected);
+  assert.equal(h.root.querySelector('[data-timeline-ruler] .last').textContent,String(Number((expected/24).toFixed(3))));
+  h.event(h.root.querySelector('[data-resize="0"]'),'pointerdown',{pointerId:2,clientX:0});h.event(h.win,'pointermove',{pointerId:2,clientX:400});h.event(h.win,'pointercancel',{pointerId:2});
+  assert.equal(h.editor.getProject().segments[0].frames,expected);assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'4');
+ }finally{await h.close();}
+});
+
 test('scoped external upload does not intercept node-body drops or duplicate uploads',async()=>{
  const h=await harness();try{
   const dt=transfer([new h.win.File(['pixels'],'test.png')]);
@@ -406,6 +441,7 @@ test('optimization results stay out of the editor and edits never refresh an exp
  const p=project();p.settings.prompt_optimization=true;
  const h=await harness(p,name=>name==='prompt_optimizer');try{
   assert.equal(h.editor.validate(),true);
+  assert.equal(h.root.querySelector('[data-optimizer-status]').textContent,'已连接提示词优化');
   const s=h.editor.getProject().segments[0],text='detailed_description: <script>not executable</script>';
   const refs=s.assignments.map(r=>[r.asset_id,r.source_in??0,r.source_out??null,r.start_frame??0,r.mode||'edit',r.fit||'fit',r.reference_width??0,r.reference_height??0]);
   const report={project_id:p.id,seed:'42',frames:192,complete:true,prompt_optimization:[{segment_id:s.id,source:s.prompt,text,frames:s.frames,context:s.context,reference_order:refs,audio:h.editor.getProject().audio}]};
