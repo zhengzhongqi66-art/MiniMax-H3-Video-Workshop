@@ -5,7 +5,7 @@ import copy
 import json
 import re
 
-RULE_VERSION = 'h3-faithful-text-v6'
+RULE_VERSION = 'h3-faithful-text-v7'
 MAX_TEXT = 100_000
 TAGS = re.compile(r'<(Picture|Video|Audio)\s+(\d+)\s*>')
 BASIC = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
@@ -66,13 +66,32 @@ def reference_tags(text):
 
 def shot_ids(text):
     """Recognize explicit shots in native H3 and ordinary Chinese/English drafts."""
-    matches = re.finditer(r'\[Shot\s+(\d+)\]|(?:^|\n|[。；;])\s*(?:镜头|Shot)\s*([0-9一二三四五六七八九十]+)\s*[，,：:、.．]', text, re.I)
+    matches = re.finditer(r'\[Shot\s+(\d+)\]|(?:^|\n|[。；;])\s*(?:(?:#{1,6}|[-*+])\s*)?(?:[【\[（(]\s*)?(?:镜头|Shot)\s*([0-9一二三四五六七八九十]+)\s*[，,：:、.．】\]）)—–-]', text, re.I)
     chinese = {word: str(i) for i, word in enumerate('一二三四五六七八九十', 1)}
     ids = []
     for match in matches:
         value = match[1] or chinese.get(match[2], match[2])
         if value not in ids:ids.append(value)
     return ids
+
+
+def semantic_quote(text,match):
+    """Recognize explicitly visual instructions; ambiguity stays protected as literal text."""
+    head=text[max(0,match.start()-80):match.start()]
+    tail=text[match.end():match.end()+32]
+    literal=re.search(
+        r'(?:说(?:道|着)?|问道?|喊道?|回答|回应|台词|对白|歌词|旁白|独白|配音|口播|字幕|文字|标题|'
+        r'写着|写有|写下|写出|写为|印着|印有|显示|标注|题为|念出|读出|唱出|标语|招牌|字样|叫做?|名为|'
+        r'\b(?:says?|asks?|repl(?:y|ies)|reads?|lyrics?|text|captions?|subtitles?|written|sign|label|named|called)\b)'
+        r'\s*[^。！？.!?\n]{0,16}[\s:：]*$',head,re.I)
+    literal_tail=re.match(r'\s*(?:字样|文字|字幕|歌词|台词|[一二三四五六七八九十\d]+个?字)',tail)
+    if literal or literal_tail:return False
+    visual=r'画面|镜头|景别|景深|构图|布光|光影|运镜|透视|取景|拍摄|机位|特写|中景|全景|近景|远景|手持|定格|风格|质感'
+    if re.match(r'\s*的(?:完整|整体|自然|真实)?(?:构图|画面|镜头|风格|质感|感觉|效果)',tail):return True
+    # A visual cue around the quotation establishes that it describes the intended image.
+    if re.search(r'(?:'+visual+r')[^。！？.!?\n]{0,20}$',head):return True
+    action=re.search(r'(?:使|让|保持|呈现|形成|构成|营造|实现|体现|强调|显得|真正|采用)[^。！？.!?\n]{0,16}$',head)
+    return bool(action and re.search(visual,match[1]))
 
 
 def protected_text(text):
@@ -85,12 +104,7 @@ def protected_text(text):
     for pattern in (r'“([^”\n]+)”', r'「([^」\n]+)」', r'『([^』\n]+)』', r'"([^"\n]+)"'):
         for match in re.finditer(pattern, text):
             if not any(item.start() <= match.start() < item.end() for item in native):
-                # Quoting a composition does not request Chinese words to appear in the video.
-                tail=text[match.end():match.end()+24]
-                head=text[max(0,match.start()-40):match.start()]
-                visual=re.match(r'\s*的(?:完整|整体|自然|真实)?(?:构图|画面|镜头|风格|质感|感觉|效果)',tail)
-                literal=re.search(r'(?:说(?:道|着)?|台词|对白|歌词|字幕|文字|写着|写有|印着|标语|招牌|叫做?|名为|says?|reads?|lyrics?|text|caption|named)\s*[^。！？.!?\n]{0,16}$',head,re.I)
-                if visual and not literal:continue
+                if semantic_quote(text,match):continue
                 spans.append((match.start(), match[1]))
     return [span for _, span in sorted(spans) if span]
 
@@ -121,7 +135,7 @@ def validate_result(source, result):
             raise OptimizationError('优化返回的 H3 字段内容为空。')
     for literal in protected_text(source):
         if literal not in text:
-            raise OptimizationError('优化改动了受保护的台词或画面文字，未进入采样。')
+            raise OptimizationError('优化未保留受保护的台词或画面文字：'+json.dumps(literal[:48],ensure_ascii=False)+'，未进入采样。')
     # Protect native spoken text against extra generated lines as well as omissions.
     before = re.findall(r'<d>(.*?)</d>', source, re.S)
     after = re.findall(r'<d>(.*?)</d>', text, re.S)

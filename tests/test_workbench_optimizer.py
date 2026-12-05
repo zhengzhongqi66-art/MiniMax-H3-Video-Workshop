@@ -71,6 +71,18 @@ class OptimizerTests(unittest.TestCase):
             self.assertEqual(opt.protected_text(source),['三人背影与行李箱'])
             with self.assertRaises(opt.OptimizationError):opt.validate_result(source,native('A scene.'))
 
+    def test_visual_motion_quotes_use_context_while_dialogue_and_written_words_stay_exact(self):
+        visual=['使列车真正“横贯画面”。','让纸飞机“从画面右侧飞到左侧”。','镜头强调“浅景深与柔和光影”。','采用“手持跟拍”的镜头。']
+        for source in visual:
+            with self.subTest(source=source):self.assertEqual(opt.protected_text(source),[])
+        literal=['人物说：\n\n“横贯画面”。','爸爸回应：\n\n“横贯画面”。','画面中的招牌写着“横贯画面”。',
+                 '镜头拍到“横贯画面”四字。','画面上显示“横贯画面”。','镜头里写出“横贯画面”。',
+                 '旁白：“横贯画面”。','角色名为“横贯画面”。','“横贯画面”。']
+        for source in literal:
+            with self.subTest(source=source):
+                self.assertEqual(opt.protected_text(source),['横贯画面'])
+                with self.assertRaisesRegex(opt.OptimizationError,'横贯画面'):opt.validate_result(source,native('A scene.'))
+
     def test_negative_production_rules_are_text_only_and_not_a_negative_channel(self):
         source = '镜头不要抖动，人物说“你别走”。'
         text = native('The camera remains steady. She says <d>[Chinese] 你别走</d>.')
@@ -139,6 +151,14 @@ class OptimizerTests(unittest.TestCase):
         self.assertEqual(opt.shot_ids('镜头一：站立。镜头二：落座。'),['1','2'])
         self.assertIn('["1", "2", "3"]',opt.messages(source)[1]['content'])
         with self.assertRaises(opt.OptimizationError):opt.validate_result(source,text.replace('[Shot 3]','[Shot 4]'))
+
+    def test_bracketed_and_markdown_shot_headings_preserve_the_existing_cuts(self):
+        source='【镜头一：0—3秒｜室内】\n一个人站着。\n【镜头二：3—6秒｜室外】\n人物走出门。\n切入镜头二时保留声音。'
+        text=native('A person stands indoors.\n[Shot 2] The person walks outside.')
+        self.assertEqual(opt.shot_ids(source),['1','2'])
+        self.assertEqual(opt.validate_result(source,text),text)
+        self.assertEqual(opt.shot_ids('### 镜头一：站立。\n- 镜头二：落座。'),['1','2'])
+        with self.assertRaises(opt.OptimizationError):opt.validate_result(source,text.replace('[Shot 2]','[Shot 3]'))
 
     def test_cloud_call_has_no_automatic_retry_and_preserves_cancellation(self):
         calls=[];closed=[]
