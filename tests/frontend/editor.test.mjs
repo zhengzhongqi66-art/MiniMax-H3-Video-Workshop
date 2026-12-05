@@ -1,7 +1,7 @@
 // CPU-only DOM tests: no browser, GPU, ComfyUI server or operating-system UI.
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
 import {Window} from 'happy-dom';import {createEditor} from '../../web/workbench/editor.js';
-const base=JSON.parse(readFileSync(new URL('../../example_workflows/H3-Workbench-QuickTest10.api.json',import.meta.url),'utf8'));
+const base=JSON.parse(readFileSync(new URL('../fixtures/workbench-editor.api.json',import.meta.url),'utf8'));
 function project(){const p=JSON.parse(base['12'].inputs.project_data);p.id='cpu-ui';p.assets=[{id:'a',kind:'image',name:'原图甲.png',file:'a.png'},{id:'b',kind:'image',name:'原图乙.png',file:'b.png'},{id:'voice',kind:'audio',name:'原声.mp3',file:'voice.mp3',duration:52,has_audio:true}];p.segments[0].prompt='<Picture 1> 是人，<Picture 2> 是商品。';p.segments[0].assignments=[{asset_id:'a'},{asset_id:'b'}];return p;}
 async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{}){
  const win=new Window({url:'http://cpu.invalid',settings:{disableJavaScriptFileLoading:true}});

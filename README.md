@@ -27,7 +27,7 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 
 安装或更新后重启 ComfyUI，并刷新浏览器页面。已有安装时更新原目录，避免安装重复副本。
 
-依赖使用 ComfyUI 现有环境。仓库不包含模型、VAE、CLIP、LoRA、放大器权重和用户素材。
+依赖使用 ComfyUI 现有环境。仓库不包含模型、VAE、CLIP、LoRA 和放大器权重；示例目录提供对应的参考素材与生成结果。
 
 ## 开始使用
 
@@ -37,7 +37,7 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 4. 为每段填写提示词，设置时长、尺寸、声音和衔接参数。
 5. 将 `images / audio / fps` 连接到官方 `CreateVideo`，再连接 `SaveVideo`，加入队列生成。
 
-示例工作流见 [example_workflows](example_workflows/)。
+示例：[工作流](<example_workflows/H3-Workbench-(示例工作流).json>)、[素材与剧情项目包](<example_workflows/H3-Workbench-(示例项目).zip>)、[生成结果](<example_workflows/H3-Workbench-(生成结果).mp4>)。导入步骤见 [示例说明](example_workflows/README.md)。
 
 ### 素材引用
 
@@ -65,7 +65,7 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 
 已针对原版 T8 **1.43.0** 核对接口，不包含或修改 T8 源码、权重和凭据。完整 T8 自带模板和图片会占用上下文，本地运行前检查其上下文与输出预算；保留原版的不足提示，不自动提高参数或丢弃图片。升级 T8 后若接口不兼容，可关闭优化继续原生成流程。
 
-接线示例：[提示词优化工作流](example_workflows/H3-Workbench-PromptOptimization.json)／[API 格式](example_workflows/H3-Workbench-PromptOptimization.api.json)。示例只保留完整 T8 增强器，默认本地 GGUF；运行前在该节点中选择本机模型及对应视觉投影器。使用云端时，直接在同一节点切换 API 模式并填写自己的渠道配置。
+接线示例：[H3-Workbench-(示例工作流)](<example_workflows/H3-Workbench-(示例工作流).json>)。示例保留完整 T8 接线及本地 GGUF 设置，工坊中的提示词优化开关默认关闭。开启前在 T8 节点选择本机模型及对应视觉投影器；使用云端时，在同一节点切换 API 模式并填写自己的渠道配置。
 
 ### 片段衔接
 

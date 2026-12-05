@@ -5,4 +5,6 @@ Third-party copyrights, source origins, original notices and modification
 records are retained in LICENSES/. See ORIGINAL-NOTICE.txt,
 SOURCE_MANIFEST.json, THIRD_PARTY_MODIFICATIONS.md and
 TWO_STAGE_RUNTIME_NOTICE.md in that directory.
-Model weights and user media are not included.
+Model weights and private user projects are not included.
+The example_workflows directory includes the provided demonstration
+media and generated result.
