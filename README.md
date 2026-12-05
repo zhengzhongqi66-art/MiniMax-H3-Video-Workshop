@@ -2,7 +2,7 @@
 
 管理图片、视频和音频素材，按片段编排并生成长视频。
 
-基于 ComfyUI 的 MiniMax H3 Ref2VA 视频创作节点，当前版本为 **0.1.0rc21**。
+基于 ComfyUI 的 MiniMax H3 Ref2VA 视频创作节点，当前版本为 **0.1.0rc22**。
 
 ## 功能
 
@@ -51,7 +51,7 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 
 ### 可选提示词优化
 
-默认关闭，旧工作流继续使用原提示词。安装独立的 [T8 H3 Prompt Enhancer](https://github.com/T8mars/comfyui-minimax-h3-prompt-enhancer-T8)，将完整 **MiniMax H3 提示词增强器**的 `enhanced_prompt`（增强提示词）输出连接到工坊的 `prompt_optimizer`。只需这一条连接，再开启现有的“提示词优化”开关。
+默认关闭，旧工作流继续使用原提示词。安装独立的 [T8 H3 Prompt Enhancer](https://github.com/T8mars/comfyui-minimax-h3-prompt-enhancer-T8)，将完整 **MiniMax H3 提示词增强器**的 `enhanced_prompt`（增强提示词）输出连接到工坊的 `prompt_optimizer`。直接在完整 T8 内设置渠道、模型和推理参数，无需再接共享配置节点；再开启现有的“提示词优化”开关。
 
 这条连接关联完整 T8 节点的设置。工坊在提交队列时适配依赖，逐段将原文和对应参考图片／视频传给原版 T8 的完整执行入口，接回 `enhanced_prompt`；不会先执行 T8 编辑框中的另一份草稿，也不构成画布回路。参考素材按本段实际 Picture / Video 编号排序，包括已分配但未在原文点名的图片。素材上传云端与否由 T8 所选渠道决定；本地 GGUF 使用视觉模型和对应 mmproj。T8 没有原始音频参考输入，工坊不会把音频伪装成视觉参考；其语音参考等高级配置仍由 T8 原生入口处理。
 
@@ -65,7 +65,7 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 
 已针对原版 T8 **1.43.0** 核对接口，不包含或修改 T8 源码、权重和凭据。完整 T8 自带模板和图片会占用上下文，本地运行前检查其上下文与输出预算；保留原版的不足提示，不自动提高参数或丢弃图片。升级 T8 后若接口不兼容，可关闭优化继续原生成流程。
 
-接线示例：[提示词优化工作流](example_workflows/H3-Workbench-PromptOptimization.json)／[API 格式](example_workflows/H3-Workbench-PromptOptimization.api.json)。示例云端地址与模型是占位值，运行前填写自己的配置。
+接线示例：[提示词优化工作流](example_workflows/H3-Workbench-PromptOptimization.json)／[API 格式](example_workflows/H3-Workbench-PromptOptimization.api.json)。示例只保留完整 T8 增强器，默认本地 GGUF；运行前在该节点中选择本机模型及对应视觉投影器。使用云端时，直接在同一节点切换 API 模式并填写自己的渠道配置。
 
 ### 片段衔接
 

@@ -2,7 +2,7 @@
   "id": "ad4301b3-9dc0-4a04-8968-e4e9d49313f7",
   "revision": 0,
   "last_node_id": 16,
-  "last_link_id": 17,
+  "last_link_id": 16,
   "nodes": [
     {
       "id": 1,
@@ -687,571 +687,11 @@
       ]
     },
     {
-      "id": 15,
-      "type": "T8LLMProviderConfig",
-      "pos": [
-        500,
-        1100
-      ],
-      "size": [
-        410.26953125,
-        832
-      ],
-      "flags": {},
-      "order": 14,
-      "mode": 0,
-      "showAdvanced": null,
-      "inputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "共享渠道",
-          "locked": null,
-          "name": "provider",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "provider"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "temperature 策略",
-          "locked": null,
-          "name": "temperature_policy",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "temperature_policy"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地 GGUF 主模型",
-          "locked": null,
-          "name": "local_model",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "local_model"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地视觉投影器",
-          "locked": null,
-          "name": "local_mmproj",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "local_mmproj"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地上下文 Token",
-          "locked": null,
-          "name": "local_context_size",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "INT",
-          "widget": {
-            "name": "local_context_size"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地单次生成 Token（含思考）",
-          "locked": null,
-          "name": "local_max_tokens",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "INT",
-          "widget": {
-            "name": "local_max_tokens"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地思考模式",
-          "locked": null,
-          "name": "local_think_mode",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "local_think_mode"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地推理强度",
-          "locked": null,
-          "name": "local_reasoning_effort",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "local_reasoning_effort"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地视频采样率",
-          "locked": null,
-          "name": "local_video_sample_fps",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "FLOAT",
-          "widget": {
-            "name": "local_video_sample_fps"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地卸载策略",
-          "locked": null,
-          "name": "local_unload_policy",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "local_unload_policy"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地显存策略",
-          "locked": null,
-          "name": "local_comfy_memory_policy",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "COMBO",
-          "widget": {
-            "name": "local_comfy_memory_policy"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "本地凭据别名（可选）",
-          "locked": null,
-          "name": "credential_alias",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "credential_alias"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "OpenAI Base URL",
-          "locked": null,
-          "name": "openai_base_url",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "openai_base_url"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "自定义模型 ID",
-          "locked": null,
-          "name": "custom_model",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "custom_model"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "AI 工坊模型",
-          "locked": null,
-          "name": "ai_workshop_model",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "ai_workshop_model"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "附加请求参数 JSON（白名单）",
-          "locked": null,
-          "name": "extra_parameters_json",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "extra_parameters_json"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 服务地址（ComfyUI 后端视角）",
-          "locked": null,
-          "name": "strata_url",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "strata_url"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 模型 ID / AUTO 当前模型",
-          "locked": null,
-          "name": "strata_model",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "strata_model"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 独立凭据别名（认证才需）",
-          "locked": null,
-          "name": "strata_credential_alias",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "STRING",
-          "widget": {
-            "name": "strata_credential_alias"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 思考 / none=关闭",
-          "locked": null,
-          "name": "strata_reasoning_effort",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "strata_reasoning_effort"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 生成 Token（0=剩余上下文，含思考）",
-          "locked": null,
-          "name": "strata_max_tokens",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "INT",
-          "widget": {
-            "name": "strata_max_tokens"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 思考预算（0=无额外硬预算）",
-          "locked": null,
-          "name": "strata_reasoning_budget_tokens",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "INT",
-          "widget": {
-            "name": "strata_reasoning_budget_tokens"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 视频编码（native 需服务核验）",
-          "locked": null,
-          "name": "strata_video_mode",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "COMBO",
-          "widget": {
-            "name": "strata_video_mode"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 名义采样率（实际覆盖见报告）",
-          "locked": null,
-          "name": "strata_video_sample_fps",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "FLOAT",
-          "widget": {
-            "name": "strata_video_sample_fps"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 每视频样本上限（全请求≤64）",
-          "locked": null,
-          "name": "strata_video_max_frames",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "INT",
-          "widget": {
-            "name": "strata_video_max_frames"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "Strata 整个任务超时（秒，含排队/纠正）",
-          "locked": null,
-          "name": "strata_timeout_s",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "FLOAT",
-          "widget": {
-            "name": "strata_timeout_s"
-          },
-          "link": null
-        },
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "显式允许私网/容器（需独立认证）",
-          "locked": null,
-          "name": "strata_allow_private_network",
-          "nameLocked": null,
-          "removable": null,
-          "shape": 7,
-          "type": "BOOLEAN",
-          "widget": {
-            "name": "strata_allow_private_network"
-          },
-          "link": null
-        }
-      ],
-      "outputs": [
-        {
-          "color_off": null,
-          "color_on": null,
-          "dir": null,
-          "label": null,
-          "localized_name": "渠道配置",
-          "locked": null,
-          "name": "provider_config",
-          "nameLocked": null,
-          "removable": null,
-          "shape": null,
-          "type": "T8_LLM_PROVIDER_CONFIG",
-          "pos": null,
-          "slot_index": null,
-          "links": [
-            17
-          ]
-        }
-      ],
-      "properties": {
-        "Node name for S&R": "T8LLMProviderConfig",
-        "t8_provider_config_widgets_schema": 1
-      },
-      "widgets_values": [
-        "OpenAI Compatible",
-        "AUTO（兼容策略）",
-        "Qwen3.8-27B-Q4_K_M.gguf",
-        "AUTO（自动匹配）",
-        32768,
-        4096,
-        "关闭（推荐，速度优先）",
-        "medium",
-        2,
-        "执行后卸载（推荐）",
-        "AUTO（显存不足时释放）",
-        "h3-optimizer",
-        "https://your-provider.example/v1",
-        "YOUR_MODEL_ID",
-        "gemini-3.5-flash",
-        "",
-        "http://127.0.0.1:8080",
-        "AUTO",
-        "",
-        "none",
-        0,
-        0,
-        "frames",
-        1,
-        8,
-        1800,
-        false
-      ],
-      "widgets_values_named": {
-        "provider": "OpenAI Compatible",
-        "temperature_policy": "AUTO（兼容策略）",
-        "local_model": "Qwen3.8-27B-Q4_K_M.gguf",
-        "local_mmproj": "AUTO（自动匹配）",
-        "local_context_size": 32768,
-        "local_max_tokens": 4096,
-        "local_think_mode": "关闭（推荐，速度优先）",
-        "local_reasoning_effort": "medium",
-        "local_video_sample_fps": 2,
-        "local_unload_policy": "执行后卸载（推荐）",
-        "local_comfy_memory_policy": "AUTO（显存不足时释放）",
-        "credential_alias": "h3-optimizer",
-        "openai_base_url": "https://your-provider.example/v1",
-        "custom_model": "YOUR_MODEL_ID",
-        "ai_workshop_model": "gemini-3.5-flash",
-        "extra_parameters_json": "",
-        "strata_url": "http://127.0.0.1:8080",
-        "strata_model": "AUTO",
-        "strata_credential_alias": "",
-        "strata_reasoning_effort": "none",
-        "strata_max_tokens": 0,
-        "strata_reasoning_budget_tokens": 0,
-        "strata_video_mode": "frames",
-        "strata_video_sample_fps": 1,
-        "strata_video_max_frames": 8,
-        "strata_timeout_s": 1800,
-        "strata_allow_private_network": false
-      },
-      "title": "T8 共享配置｜先填写渠道、模型及本地凭据别名"
-    },
-    {
       "id": 16,
       "type": "MiniMaxH3PromptEnhancerT8",
       "pos": [
-        950,
-        60
+        1030,
+        80
       ],
       "size": [
         431.220703125,
@@ -1365,7 +805,7 @@
           "shape": 7,
           "type": "T8_LLM_PROVIDER_CONFIG",
           "pos": null,
-          "link": 17
+          "link": null
         },
         {
           "color_off": null,
@@ -2229,7 +1669,7 @@
       },
       "widgets_values": [
         "",
-        "C",
+        "T2VA（文生音视频）",
         8,
         "AUTO（系统自动判断）",
         "balanced",
@@ -2239,7 +1679,7 @@
         "现有兼容（保留中英文）",
         "无（仅核心规则）",
         "无（不使用 T8 案例）",
-        "贞贞平价小屋（推荐）",
+        "本地 GGUF（llama.cpp / Qwen，离线）",
         "gemini-3.5-flash",
         "",
         "",
@@ -2250,10 +1690,10 @@
         "",
         0,
         "randomize",
-        "Qwen3.8-27B-Q4_K_M.gguf",
+        "Qwen3.8-27B-Uncensored-Q4_K_M.gguf",
         "AUTO（自动匹配）",
         32768,
-        16384,
+        4096,
         "关闭（推荐，速度优先）",
         "medium",
         2,
@@ -2269,7 +1709,7 @@
       ],
       "widgets_values_named": {
         "prompt": "",
-        "task_type": "C",
+        "task_type": "T2VA（文生音视频）",
         "duration_seconds": 8,
         "shot_count": "AUTO（系统自动判断）",
         "rewrite_mode": "balanced",
@@ -2279,7 +1719,7 @@
         "official_skill_profile": "现有兼容（保留中英文）",
         "creative_preset": "无（仅核心规则）",
         "case_template": "无（不使用 T8 案例）",
-        "api_mode": "贞贞平价小屋（推荐）",
+        "api_mode": "本地 GGUF（llama.cpp / Qwen，离线）",
         "ai_workshop_model": "gemini-3.5-flash",
         "custom_model": "",
         "reference_context": "",
@@ -2290,10 +1730,10 @@
         "openai_video_urls": "",
         "seed": 0,
         "control_after_generate": "randomize",
-        "local_model": "Qwen3.8-27B-Q4_K_M.gguf",
+        "local_model": "Qwen3.8-27B-Uncensored-Q4_K_M.gguf",
         "local_mmproj": "AUTO（自动匹配）",
         "local_context_size": 32768,
-        "local_max_tokens": 16384,
+        "local_max_tokens": 4096,
         "local_think_mode": "关闭（推荐，速度优先）",
         "local_reasoning_effort": "medium",
         "local_video_sample_fps": 2,
@@ -2438,14 +1878,6 @@
       12,
       8,
       "STRING"
-    ],
-    [
-      17,
-      15,
-      0,
-      16,
-      6,
-      "T8_LLM_PROVIDER_CONFIG"
     ]
   ],
   "groups": [],

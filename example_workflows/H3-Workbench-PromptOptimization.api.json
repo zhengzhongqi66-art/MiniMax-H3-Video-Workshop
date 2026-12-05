@@ -176,46 +176,11 @@
       "format.codec.encoding": "auto"
     }
   },
-  "15": {
-    "inputs": {
-      "provider": "OpenAI Compatible",
-      "temperature_policy": "AUTO（兼容策略）",
-      "local_model": "Qwen3.8-27B-Q4_K_M.gguf",
-      "local_mmproj": "AUTO（自动匹配）",
-      "local_context_size": 32768,
-      "local_max_tokens": 4096,
-      "local_think_mode": "关闭（推荐，速度优先）",
-      "local_reasoning_effort": "medium",
-      "local_video_sample_fps": 2,
-      "local_unload_policy": "执行后卸载（推荐）",
-      "local_comfy_memory_policy": "AUTO（显存不足时释放）",
-      "credential_alias": "h3-optimizer",
-      "openai_base_url": "https://your-provider.example/v1",
-      "custom_model": "YOUR_MODEL_ID",
-      "ai_workshop_model": "gemini-3.5-flash",
-      "extra_parameters_json": "",
-      "strata_url": "http://127.0.0.1:8080",
-      "strata_model": "AUTO",
-      "strata_credential_alias": "",
-      "strata_reasoning_effort": "none",
-      "strata_max_tokens": 0,
-      "strata_reasoning_budget_tokens": 0,
-      "strata_video_mode": "frames",
-      "strata_video_sample_fps": 1,
-      "strata_video_max_frames": 8,
-      "strata_timeout_s": 1800,
-      "strata_allow_private_network": false
-    },
-    "class_type": "T8LLMProviderConfig",
-    "_meta": {
-      "title": "T8 共享配置｜填写服务地址、模型和本地凭据别名"
-    }
-  },
   "16": {
     "class_type": "MiniMaxH3PromptEnhancerT8",
     "inputs": {
       "prompt": "",
-      "task_type": "C",
+      "task_type": "T2VA（文生音视频）",
       "duration_seconds": 8,
       "shot_count": "AUTO（系统自动判断）",
       "rewrite_mode": "balanced",
@@ -226,7 +191,7 @@
       "creative_preset": "无（仅核心规则）",
       "case_template": "无（不使用 T8 案例）",
       "director_skill": "关闭 / Off",
-      "api_mode": "贞贞平价小屋（推荐）",
+      "api_mode": "本地 GGUF（llama.cpp / Qwen，离线）",
       "ai_workshop_model": "gemini-3.5-flash",
       "reference_context": "",
       "constraints": "",
@@ -235,27 +200,23 @@
       "openai_base_url": "",
       "openai_video_urls": "",
       "seed": 0,
-      "local_model": "Qwen3.8-27B-Q4_K_M.gguf",
+      "local_model": "Qwen3.8-27B-Uncensored-Q4_K_M.gguf",
       "local_mmproj": "AUTO（自动匹配）",
       "local_context_size": 32768,
-      "local_max_tokens": 16384,
+      "local_max_tokens": 4096,
       "local_think_mode": "关闭（推荐，速度优先）",
       "local_reasoning_effort": "medium",
       "local_video_sample_fps": 2,
       "local_unload_policy": "执行后卸载（推荐）",
       "local_comfy_memory_policy": "AUTO（显存不足时释放）",
-      "recovery_slot": "t8-74c97cc7-9ca4-4561-8c86-02fa1c8c5195",
+      "recovery_slot": "",
       "recovery_action": "normal",
       "relay_mode": "普通增强 / Normal",
       "relay_event_count": 0,
       "relay_duration_seconds": 0,
       "relay_time_ranges": "",
       "quality_mode": "保持原样 / Off",
-      "creation_mode": "原有编排 / Original",
-      "provider_config": [
-        "15",
-        0
-      ]
+      "creation_mode": "原有编排 / Original"
     },
     "_meta": {
       "title": "T8 完整提示词增强器"
