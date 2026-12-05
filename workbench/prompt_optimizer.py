@@ -5,7 +5,7 @@ import copy
 import json
 import re
 
-RULE_VERSION = 'h3-faithful-text-v7'
+RULE_VERSION = 'h3-faithful-text-v8'
 MAX_TEXT = 100_000
 TAGS = re.compile(r'<(Picture|Video|Audio)\s+(\d+)\s*>')
 BASIC = ('integrated_multimodal_description', 'overall_soundscape', 'non_diegetic_music')
@@ -42,7 +42,10 @@ Preserve punctuation inside protected literals too: '你别走。' must include 
 Keep quoted dialogue, lyrics, names and visible text verbatim. A quoted composition or camera/style
 description is a semantic production instruction, not visible writing; express its meaning normally.
 Copy existing cut times and duration relationships without
-inventing exact times. Keep existing shots; use [Shot 1] for an otherwise unstructured continuous shot.
+inventing exact times. Keep existing numbered shots. If the source describes successive framings or
+viewpoints without numbering, organize only those described views into shots in the original order.
+Missing numbering does not imply one continuous take. Honor explicit single-shot/one-take instructions.
+For a continuous shot use [Shot 1]; never turn continuous camera movement into invented cuts.
 Write descriptions in English; keep dialogue, lyrics and visible text in their original language.
 If source reference labels exist or source already uses detailed_description, use these fields in order:
 subject_definitions, summary, retention_analysis, detailed_description, overall_soundscape,
@@ -86,7 +89,7 @@ def semantic_quote(text,match):
         r'\s*[^。！？.!?\n]{0,16}[\s:：]*$',head,re.I)
     literal_tail=re.match(r'\s*(?:字样|文字|字幕|歌词|台词|[一二三四五六七八九十\d]+个?字)',tail)
     if literal or literal_tail:return False
-    visual=r'画面|镜头|景别|景深|构图|布光|光影|运镜|透视|取景|拍摄|机位|特写|中景|全景|近景|远景|手持|定格|风格|质感'
+    visual=r'画面|镜头|一镜到底|景别|景深|构图|布光|光影|运镜|透视|取景|拍摄|机位|特写|中景|全景|近景|远景|手持|定格|风格|质感'
     if re.match(r'\s*的(?:完整|整体|自然|真实)?(?:构图|画面|镜头|风格|质感|感觉|效果)',tail):return True
     # A visual cue around the quotation establishes that it describes the intended image.
     if re.search(r'(?:'+visual+r')[^。！？.!?\n]{0,20}$',head):return True
@@ -107,6 +110,16 @@ def protected_text(text):
                 if semantic_quote(text,match):continue
                 spans.append((match.start(), match[1]))
     return [span for _, span in sorted(spans) if span]
+
+
+def requires_single_shot(source):
+    production=re.sub(r'<d>.*?</d>','',source,flags=re.S)
+    for literal in protected_text(source):production=production.replace(literal,'')
+    pattern=r'一镜到底|一镜完成|单镜头|单一镜头|单个镜头|一个镜头|连续(?:的)?长镜头|不切镜(?:头)?|不切换(?:镜头|画面)|无切镜|\b(?:single(?: continuous)? (?:shot|take)|one (?:continuous )?(?:shot|take)|no (?:cuts?|cutaways)|without cuts?)\b'
+    for match in re.finditer(pattern,production,re.I):
+        prefix=production[max(0,match.start()-20):match.start()]
+        if not re.search(r'(?:不要|不用|无需|不需要|不是|并非|避免|不采用|不使用|not\s+(?:a\s+)?|avoid\s+|do not use\s+)\s*$',prefix,re.I):return True
+    return False
 
 
 def validate_result(source, result):
@@ -158,8 +171,11 @@ def validate_result(source, result):
     if source_shots:
         if result_shots != source_shots:
             raise OptimizationError('优化改变了已有镜头结构，未进入采样。')
-    elif (len(result_shots) != 1 or result_shots != ['1']) and not re.search(r'切到|切换|多镜头|多个镜头|cut to|multiple shots', source, re.I):
-        raise OptimizationError('优化新增了未要求的切镜，未进入采样。')
+    else:
+        if requires_single_shot(source) and len(result_shots)>1:
+            raise OptimizationError('原文要求单镜头，优化却返回多个镜头，未进入采样。')
+        if result_shots != [str(i+1) for i in range(len(result_shots))]:
+            raise OptimizationError('未编号原文的优化镜头编号须从 1 连续递增，未进入采样。')
     return text
 
 
@@ -172,6 +188,10 @@ def messages(source):
                 json.dumps(protected_text(source), ensure_ascii=False) + '.\n'
                 'Existing explicitly requested shot IDs (including Chinese 镜头1/镜头2 headings): ' +
                 json.dumps(shot_ids(source)) + '. Preserve these as [Shot N] in the same order.\n')
+    if not shot_ids(source):
+        contract += ('Explicit single-shot constraint: ' + str(requires_single_shot(source)) + '. '
+                     'No numbered headings does not mean a single shot. Organize only the views already '
+                     'described in the source, without adding new views, and number them from [Shot 1].\n')
     if fields == BASIC:
         contract += 'This is a BASE-format task. Do not emit subject_definitions, summary, retention_analysis or detailed_description.\n'
     return [{'role': 'system', 'content': RULES},

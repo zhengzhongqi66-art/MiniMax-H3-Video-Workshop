@@ -160,6 +160,23 @@ class OptimizerTests(unittest.TestCase):
         self.assertEqual(opt.shot_ids('### 镜头一：站立。\n- 镜头二：落座。'),['1','2'])
         with self.assertRaises(opt.OptimizationError):opt.validate_result(source,text.replace('[Shot 2]','[Shot 3]'))
 
+    def test_unnumbered_framing_changes_are_not_assumed_to_be_one_continuous_shot(self):
+        source='女孩特写，指向远处建筑。父母双人特写，互相看了一眼。'
+        text=native('Close-up of the girl pointing.\n[Shot 2] A close-up of the parents exchanging glances.')
+        self.assertEqual(opt.validate_result(source,text),text)
+        self.assertIn('Explicit single-shot constraint: False',opt.messages(source)[1]['content'])
+        with self.assertRaisesRegex(opt.OptimizationError,'连续递增'):
+            opt.validate_result(source,text.replace('[Shot 2]','[Shot 3]'))
+
+    def test_explicit_one_take_constraints_are_still_enforced_without_numbering(self):
+        multi=native('A person stands.\n[Shot 2] A close-up.')
+        for source in ('一镜到底，镜头从全景推到特写。','采用“一镜到底”的拍摄方式。','一个镜头拍完人物动作。','Single continuous shot of a person.','No cuts. A person stands.'):
+            with self.subTest(source=source):
+                self.assertTrue(opt.requires_single_shot(source))
+                with self.assertRaisesRegex(opt.OptimizationError,'要求单镜头'):opt.validate_result(source,multi)
+        self.assertFalse(opt.requires_single_shot('不要一镜到底，分别拍全景和特写。'))
+        self.assertFalse(opt.requires_single_shot('人物说：“一镜到底。”'))
+
     def test_cloud_call_has_no_automatic_retry_and_preserves_cancellation(self):
         calls=[];closed=[]
         m=SimpleNamespace(requests=SimpleNamespace(Session=lambda:SimpleNamespace(close=lambda:closed.append(True))),
