@@ -52,9 +52,10 @@ class ExecutorTests(unittest.TestCase):
     def tearDown(self):
         for item in reversed(self.stack):item.stop()
         self.f.tearDown()
-    def run_project(self,project=None,sigmas=None):
+    def run_project(self,project=None,sigmas=None,prompt_optimizer=None):
         return ex.execute(object(),VideoVAE(),AudioVAE(),object(),json.dumps(project or self.p),None,None,
-                          object(),sigmas if sigmas is not None else torch.linspace(1,0,13),{},'12')
+                          object(),sigmas if sigmas is not None else torch.linspace(1,0,13),{},'12',
+                          prompt_optimizer=prompt_optimizer)
     def report(self,result):return result['ui']['h3_workbench'][0]
 
     def test_cancelled_chain_recovers_from_completed_predecessor(self):
@@ -216,5 +217,101 @@ class ExecutorTests(unittest.TestCase):
             ex.execute(object(),VideoVAE(),AudioVAE(),object(),json.dumps(self.p),
                        None,None,None,None,{},'12')
         self.assertTrue(self.report(self.run_project())['complete'])
+
+    def test_text_bypass_feeds_effective_prompt_into_encoder_and_reuses_success_on_retry(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG,native
+        backend=FakeBackend();original=copy.deepcopy(self.p)
+        self.p['settings']['prompt_optimization']=True
+        with patch.object(t8_adapter,'T8Backend',return_value=backend):
+            first=self.report(self.run_project(prompt_optimizer=CONFIG))
+            second=self.report(self.run_project(prompt_optimizer=CONFIG))
+        self.assertEqual(backend.calls,1)  # Same original text across three segments.
+        self.assertEqual(second['cache_hits'],[1,2,3]);self.assertEqual(second['recomputed'],[])
+        self.assertEqual([call.args[1]['compiled_prompt'] for call in ex.media.encode.call_args_list],[native()]*3)
+        self.assertEqual([s['prompt'] for s in self.p['segments']],[s['prompt'] for s in original['segments']])
+        self.assertEqual(len(first['prompt_optimization']),3);self.assertTrue(backend.closed)
+
+    def test_text_bypass_failure_blocks_encoding_and_disabled_path_never_loads_t8(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG
+        with patch.object(t8_adapter,'T8Backend',side_effect=AssertionError('must remain optional')):
+            self.run_project()
+        self.p['settings']['prompt_optimization']=True
+        with patch.object(t8_adapter,'T8Backend',return_value=FakeBackend('invalid')):
+            before=self.calls
+            with self.assertRaisesRegex(ValueError,'片段 1'):self.run_project(prompt_optimizer=CONFIG)
+            self.assertEqual(self.calls,before)
+
+    def test_optimized_current_run_never_calls_a_later_segment_and_output_metadata_is_not_a_cache_input(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG
+        backend=FakeBackend();self.p['settings'].update(prompt_optimization=True,run_scope='current',selected_segment='s1')
+        self.p['segments'][2]['prompt']='A later scene that must not trigger optimization'
+        with patch.object(t8_adapter,'T8Backend',return_value=backend):
+            report=self.report(self.run_project(prompt_optimizer=CONFIG))
+        self.assertEqual([r['segment_id'] for r in report['prompt_optimization']],['s0','s1'])
+        self.assertFalse(report['complete']);self.assertEqual(backend.calls,1)
+
+    def test_successful_text_is_restored_after_a_sampler_cancellation(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG
+        backend=FakeBackend();self.p['settings']['prompt_optimization']=True;self.fail_at=2
+        with patch.object(t8_adapter,'T8Backend',return_value=backend):
+            with self.assertRaises(ex.mm.InterruptProcessingException):self.run_project(prompt_optimizer=CONFIG)
+            self.fail_at=None;report=self.report(self.run_project(prompt_optimizer=CONFIG))
+        self.assertEqual(backend.calls,1);self.assertEqual(report['cache_hits'],[1])
+        self.assertTrue(report['complete'])
+
+    def test_all_texts_finish_and_model_releases_before_first_video_encode(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG,native
+        events=[];backend=FakeBackend()
+        for i,s in enumerate(self.p['segments']):s['prompt']=f'Scene {i}'
+        self.p['settings']['prompt_optimization']=True
+        def complete(messages):events.append('optimize');return native()
+        def release():events.append('release');backend.closed=True
+        backend.complete=complete;backend.close=release
+        previous_encode=ex.media.encode.side_effect
+        def encode(*args):
+            events.append('encode')
+            self.assertTrue(backend.closed)
+            self.assertEqual(events.count('optimize'),3)
+            return previous_encode(*args)
+        with patch.object(t8_adapter,'T8Backend',return_value=backend),patch.object(ex.media,'encode',side_effect=encode):
+            report=self.report(self.run_project(prompt_optimizer=CONFIG))
+        self.assertEqual(events[:4],['optimize','optimize','optimize','release'])
+        self.assertEqual(events.count('release'),1)
+        self.assertTrue(report['optimizer_resources_released'])
+
+    def test_later_text_failure_still_releases_without_starting_any_video(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG,native
+        backend=FakeBackend();self.p['settings']['prompt_optimization']=True
+        self.p['segments'][1]['prompt']='Different scene'
+        outputs=iter([native(),'invalid'])
+        backend.complete=lambda messages:next(outputs)
+        with patch.object(t8_adapter,'T8Backend',return_value=backend):
+            with self.assertRaisesRegex(ValueError,'片段 2'):self.run_project(prompt_optimizer=CONFIG)
+        self.assertEqual(self.calls,0);self.assertTrue(backend.closed)
+
+    def test_resource_release_failure_blocks_all_video_encoding(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG
+        backend=FakeBackend();self.p['settings']['prompt_optimization']=True
+        backend.close=lambda:(_ for _ in ()).throw(RuntimeError('release failed'))
+        with patch.object(t8_adapter,'T8Backend',return_value=backend):
+            with self.assertRaises((RuntimeError,ValueError)):self.run_project(prompt_optimizer=CONFIG)
+        self.assertEqual(self.calls,0)
+
+    def test_missing_assigned_media_fails_before_any_paid_optimization(self):
+        from h3_workbench_test.workbench import t8_adapter
+        from test_workbench_optimizer import FakeBackend,CONFIG
+        backend=FakeBackend();self.p['settings']['prompt_optimization']=True
+        self.p['assets']=[{'id':'missing','kind':'image','file':'not-present.png'}]
+        self.p['segments'][0]['assignments']=[{'asset_id':'missing'}]
+        with patch.object(t8_adapter,'T8Backend',return_value=backend):
+            with self.assertRaises((ValueError,OSError)):self.run_project(prompt_optimizer=CONFIG)
+        self.assertEqual(backend.calls,0);self.assertEqual(self.calls,0);self.assertTrue(backend.closed)
 
 if __name__=='__main__':unittest.main()

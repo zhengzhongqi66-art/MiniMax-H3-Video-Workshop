@@ -18,7 +18,7 @@ DEFAULTS = {
     "w_min":0.5,"w_max":1.0,"highres_tiling":False,"unload_upscaler":True,
     "output_mode":"frames","cache":True,"cache_codec":"raw",
     "clear_vram_between_segments":False,"clear_vram_before_decode":False,
-    "run_scope":"all","selected_segment":"","force_rerun":False,
+    "run_scope":"all","selected_segment":"","force_rerun":False,"prompt_optimization":False,
 }
 
 def default_project():
@@ -51,6 +51,7 @@ def normalize(raw):
     if raw.get('schema_version',1)==1:out['migrated_from']=1
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,96}",out["id"]):raise ValueError("项目 ID 无效")
     st=out["settings"]={**DEFAULTS,**out.get("settings",{})}
+    if not isinstance(st['prompt_optimization'],bool):raise ValueError('提示词优化开关必须为布尔值')
     for axis in ["width","height"]:
         v=finite_number(st[axis],axis,64,4096)
         if int(v)!=v or int(v)%32:raise ValueError(f"{axis} 必须是 32 的整数倍")

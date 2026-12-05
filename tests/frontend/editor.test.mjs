@@ -386,3 +386,38 @@ test('dropping multiple external types in the library uploads once each and keep
   assert.equal(h.root.querySelectorAll('[data-kind="image"] .asset').length,3);assert.equal(h.root.querySelectorAll('[data-kind="audio"] .asset').length,2);
  }finally{await h.close();}
 });
+
+test('prompt bypass keeps the same original editor and generation action, defaulting old projects to off',async()=>{
+ const h=await harness();try{
+  const original=h.editor.getProject().segments[0].prompt,rich=h.root.querySelector('[data-rich-prompt]');
+  const toggle=h.root.querySelector('[data-field="settings.prompt_optimization"]');
+  assert.equal(toggle.checked,false);assert.equal(h.editor.getProject().settings.prompt_optimization,false);
+  assert.equal(h.root.querySelector('[data-optimizer-status]'),null);
+  toggle.checked=true;h.event(toggle,'change');
+  assert.equal(h.root.querySelector('[data-rich-prompt]'),rich);
+  assert.equal(h.editor.getProject().segments[0].prompt,original);
+  assert.throws(()=>h.editor.validate(),/T8 LLM Provider Config/);
+  assert.equal(h.calls.filter(x=>/optimi/.test(x.path)).length,0);
+  h.editor.setProject(h.editor.getProject());assert.equal(h.root.querySelector('[data-field="settings.prompt_optimization"]').checked,true);
+ }finally{await h.close();}
+});
+
+test('connected bypass displays results safely without replacing drafts, flags edits, and ignores another project',async()=>{
+ const p=project();p.settings.prompt_optimization=true;
+ const h=await harness(p,name=>name==='prompt_optimizer');try{
+  assert.equal(h.editor.validate(),true);
+  const s=h.editor.getProject().segments[0],text='detailed_description: <script>not executable</script>';
+  const refs=s.assignments.map(r=>[r.asset_id,r.source_in??0,r.source_out??null,r.start_frame??0,r.mode||'edit',r.fit||'fit',r.reference_width??0,r.reference_height??0]);
+  const report={project_id:p.id,seed:'42',frames:192,complete:true,prompt_optimization:[{segment_id:s.id,source:s.prompt,text,frames:s.frames,context:s.context,reference_order:refs,audio:h.editor.getProject().audio}]};
+  h.editor.result({h3_workbench:[report]});
+  assert.equal(h.editor.getProject().segments[0].prompt,s.prompt);
+  assert.equal(h.root.querySelector('[data-optimized-text]').textContent,text);
+  assert.equal(h.root.querySelector('[data-optimized-text] script'),null);
+  const source=h.root.querySelector('[data-prompt]');source.value=s.prompt+' 新动作';h.event(source,'input');
+  assert.match(h.root.querySelector('[data-optimized-result] summary').textContent,/过期/);
+  h.editor.result({h3_workbench:[{...report,project_id:'another-project',seed:'999'}]});
+  assert.equal(h.editor.getProject().settings.seed,'42');
+  const toggle=h.root.querySelector('[data-field="settings.prompt_optimization"]');toggle.checked=false;h.event(toggle,'change');
+  assert.equal(h.editor.getProject().segments[0].prompt,s.prompt+' 新动作');
+ }finally{await h.close();}
+});

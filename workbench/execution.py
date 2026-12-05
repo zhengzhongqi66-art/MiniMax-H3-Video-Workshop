@@ -176,7 +176,26 @@ def _release_upscaler():
             entry.model_unload();mm.current_loaded_models.remove(entry)
     mm.soft_empty_cache()
 
-def execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node_id):
+def execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node_id,prompt_optimizer=None):
+    project=normalize(raw)
+    optimizer=None
+    if project['settings']['prompt_optimization']:
+        from .prompt_optimizer import PromptOptimizer
+        optimizer=PromptOptimizer(prompt_optimizer,root_dir(project['id']),
+                                  mm.throw_exception_if_processing_interrupted,
+                                  lambda message:progress(node_id,message))
+    try:
+        result=_execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node_id,optimizer)
+    except BaseException:
+        if optimizer is not None:
+            try:optimizer.close()
+            except Exception:pass  # Preserve the original failure; video sampling never starts after failed release.
+        raise
+    if optimizer is not None:optimizer.close()
+    return result
+
+
+def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node_id,optimizer):
     project=normalize(raw);project,external=_external_project(project,groups)
     counts=[{'image':len(g.get('ref_images',{})),'video':len(g.get('ref_videos',{})),'audio':len(g.get('ref_audios',{}))} for g in external] if external else None
     plan=compile_project(project,external_counts=counts);project=plan['project'];validate_audio_source(project);base=project['settings'];reports=[]
@@ -203,11 +222,28 @@ def execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node_
     current=base.get('run_scope')=='current'
     indices=[s['index'] for s in plan['segments'] if s['id']==selected] if current else list(range(len(plan['segments'])))
     if not indices:raise ValueError('当前片段不存在')
-    seed=int(base['seed']) if base['seed_mode']=='fixed' else int(run['seed']) if run.get('token')==run_token else secrets.randbits(63)
-    atomic_json(directory/'run.json',{'token':run_token,'seed':str(seed)})
     used_assets={r['asset_id'] for s in plan['segments'] for r in s['assignments']}
     if project['audio'].get('master'):used_assets.add(project['audio']['master'])
     signatures={a['id']:media.asset_signature(a) for a in project['assets'] if a['id'] in used_assets}
+    prepared={}
+    if optimizer is not None:
+        from .prompt_optimizer import OptimizationError
+        # Complete every required text first; no H3 reference encoding or sampling may interleave.
+        for segment in plan['segments']:
+            if current and segment['index']>max(indices):break
+            try:prepared[segment['index']]=optimizer.optimize(segment,project['audio'])
+            except OptimizationError as error:
+                progress(node_id,f'片段 {segment["index"]+1}：优化失败，原稿保留')
+                raise OptimizationError(f'片段 {segment["index"]+1}：{error}') from None
+        progress(node_id,'提示词全部优化完成，正在释放优化模型显存')
+        try:optimizer.close()
+        except Exception:
+            raise OptimizationError('优化模型资源释放未完成，已停止，未开始视频编码与采样。') from None
+        gc.collect();mm.soft_empty_cache()
+        mm.throw_exception_if_processing_interrupted()
+        progress(node_id,'优化模型资源已释放，开始视频生成')
+    seed=int(base['seed']) if base['seed_mode']=='fixed' else int(run['seed']) if run.get('token')==run_token else secrets.randbits(63)
+    atomic_json(directory/'run.json',{'token':run_token,'seed':str(seed)})
     if external:
         # Tensor-valued external groups cannot rely on filenames alone.
         def signature(value):
@@ -231,6 +267,12 @@ def execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node_
     selected_set=set(indices);recomputed=[];hits=[];total=len(plan['segments']);dirty=False
     for index,segment in enumerate(plan['segments']):
         mm.throw_exception_if_processing_interrupted()
+        # A current-segment request must never start a paid optimization for a later segment.
+        if optimizer is not None and current and index>max(indices):
+            reports.append(f'片段{index+1}及其后续尚未生成最新版本；不输出混合旧片段的成片。')
+            break
+        if optimizer is not None:
+            segment=prepared[index]
         refs={r['asset_id']:signatures[r['asset_id']] for r in segment['assignments']}
         key=digest({'recipe':recipe,'segment':segment,'refs':refs,'previous':previous_key if segment['context'] else None,
                     'external':external_signatures[index] if external_signatures else None,
@@ -315,6 +357,9 @@ def execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node_
             'audio_lock_max_errors':[s['audio_lock_max_error'] for s in states],
             'continuity_spec':'native_av_windows',
             'segments':[{'id':s['id'],'visible':s['visible_frames'],'context':s['context'],'sample':s['sample_frames'],'tail':0} for s in plan['segments']]}
+    if optimizer is not None:
+        report['prompt_optimization']=optimizer.records
+        report['optimizer_resources_released']=optimizer.released
     if project.get('migrated_from')==1:reports.append('旧项目已按 连续采样窗口解释：本段长度包含衔接重复量，全片扣除重复前缀。')
     atomic_json(directory/'latest-report.json',report)
     report_text=json.dumps(report,ensure_ascii=False,indent=2)

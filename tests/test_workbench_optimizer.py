@@ -1,0 +1,194 @@
+"""Text bypass contracts; fixtures never call a paid provider or load a model."""
+import copy
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import test_workbench_runtime as fixture
+from h3_workbench_test import H3DirectorWorkbench
+from h3_workbench_test.workbench import prompt_optimizer as opt
+from h3_workbench_test.workbench import t8_adapter
+from h3_workbench_test.workbench.project import default_project, compile_project
+
+CONFIG = {'schema_version': 't8-llm-provider-config/v1', 'provider': 'fixture'}
+
+
+def native(body='A scene.'):
+    return ('integrated_multimodal_description: [Shot 1] ' + body +
+            '\n\noverall_soundscape: N/A\n\nnon_diegetic_music: N/A')
+
+
+class FakeBackend:
+    def __init__(self, text=None):
+        self.text = text or native()
+        self.calls = 0
+        self.closed = False
+
+    def identity(self):return 'fixture-backend-v1'
+    def complete(self, messages):
+        self.calls += 1
+        self.messages = messages
+        return self.text
+    def close(self):self.closed = True
+
+
+class OptimizerTests(unittest.TestCase):
+    def setUp(self):
+        self.f = fixture.RuntimeTests();self.f.setUp()
+        p = default_project();p['segments'][0]['prompt'] = 'A scene'
+        self.segment = compile_project(p)['segments'][0]
+
+    def tearDown(self):self.f.tearDown()
+
+    def service(self, backend, check=lambda:None):
+        return opt.PromptOptimizer(CONFIG, self.f.root, check, lambda message:None, backend=backend)
+
+    def test_success_is_durable_and_original_segment_never_changes(self):
+        original = copy.deepcopy(self.segment);backend = FakeBackend()
+        service = self.service(backend)
+        first = service.optimize(self.segment);second = service.optimize(self.segment)
+        self.assertEqual(self.segment, original)
+        self.assertEqual(first['compiled_prompt'], native())
+        self.assertEqual(second, first);self.assertEqual(backend.calls, 1)
+        self.assertFalse(service.records[0]['reused']);self.assertTrue(service.records[1]['reused'])
+        record = json.loads(next(self.f.root.rglob('*.json')).read_text('utf-8'))
+        self.assertNotIn('fixture', record);self.assertNotIn('api_key', record)
+        service.close();self.assertTrue(backend.closed)
+
+    def test_native_dialogue_is_verbatim_including_negative_words_and_order(self):
+        source = '女孩说：<d>[Chinese] 你别走。</d>'
+        self.assertEqual(opt.validate_result(source, native('<d>[Chinese] 你别走。</d>')), native('<d>[Chinese] 你别走。</d>'))
+        for text in (native('<d>[Chinese] 留下来。</d>'), native('<d>[Chinese] 你别走。</d><d>[Chinese] 好。</d>')):
+            with self.assertRaises(opt.OptimizationError):opt.validate_result(source, text)
+        with self.assertRaises(opt.OptimizationError):opt.validate_result('招牌写着“别走”', native('The sign reads Stay.'))
+
+    def test_negative_production_rules_are_text_only_and_not_a_negative_channel(self):
+        source = '镜头不要抖动，人物说“你别走”。'
+        text = native('The camera remains steady. She says <d>[Chinese] 你别走</d>.')
+        self.assertEqual(opt.validate_result(source, text), text)
+        self.assertIn('NEVER rewrite negation inside spoken dialogue', opt.messages(source)[0]['content'])
+        with self.assertRaises(opt.OptimizationError):opt.validate_result(source, text+'\nnegative_prompt: shaky')
+        with self.assertRaisesRegex(opt.OptimizationError,'正面目标'):
+            opt.validate_result('不要背景音乐',native('No background music.'))
+
+    def test_reference_format_keeps_the_exact_existing_reference_set(self):
+        source = '<Picture 1> 是人，<Audio 1> 是其音色。'
+        text = ('subject_definitions: <Subject 1> is the person in <Picture 1>. <Audio 1> is their voice reference.\n'
+                'summary: [reference generation + audio reference] The person speaks.\n'
+                'retention_analysis: <Subject 1>: fully_preserved.\n'
+                'detailed_description: [Shot 1] <Subject 1> speaks using <Audio 1>.\n'
+                'overall_soundscape: N/A\nnon_diegetic_music: N/A')
+        self.assertEqual(opt.validate_result(source, text), text)
+        for bad in (text.replace('<Picture 1>', '<Picture 2>'), text.replace('<Audio 1>', ''), text+' <Video 1>'):
+            with self.assertRaises(opt.OptimizationError):opt.validate_result(source, bad)
+
+    def test_missing_duplicate_fields_new_cuts_and_incomplete_outputs_are_rejected(self):
+        for bad in ('', 'CLARIFICATION_REQUIRED: Which person?', '```text\n'+native()+'\n```',
+                    native().replace('overall_soundscape:', 'non_diegetic_music:'),
+                    native('[Shot 2] At 00:01.000, another scene.'),
+                    native().replace('N/A', '')):
+            with self.subTest(bad=bad), self.assertRaises(opt.OptimizationError):opt.validate_result('A scene',bad)
+        unlabeled=native().replace('[Shot 1] ','')
+        self.assertEqual(opt.validate_result('A scene',unlabeled),native())
+
+    def test_corrupt_or_modified_cache_is_validated_before_reuse(self):
+        backend = FakeBackend();service = self.service(backend);service.optimize(self.segment)
+        path = next(self.f.root.rglob('*.json'));record = json.loads(path.read_text('utf-8'))
+        record['text'] = native('A changed scene.');path.write_text(json.dumps(record),encoding='utf-8')
+        service.optimize(self.segment);self.assertEqual(backend.calls, 2)
+        self.segment['compiled_prompt'] = 'Different original'
+        service.optimize(self.segment);self.assertEqual(backend.calls, 3)
+
+    def test_cancellation_after_provider_return_cannot_commit_a_late_result(self):
+        backend = FakeBackend();cancelled = False
+        def complete(messages):
+            nonlocal cancelled
+            cancelled = True
+            return native()
+        backend.complete = complete
+        def check():
+            if cancelled:raise RuntimeError('cancelled')
+        with self.assertRaisesRegex(RuntimeError, 'cancelled'):self.service(backend, check).optimize(self.segment)
+        self.assertEqual(list(self.f.root.rglob('*.json')), [])
+
+    def test_optional_config_is_lazy_and_old_workflows_default_to_off(self):
+        p=default_project();node=H3DirectorWorkbench()
+        self.assertEqual(node.check_lazy_status(json.dumps(p)), [])
+        p['settings']['prompt_optimization']=True
+        self.assertEqual(node.check_lazy_status(json.dumps(p)), ['prompt_optimizer'])
+        self.assertEqual(node.check_lazy_status(json.dumps(p), CONFIG), [])
+        schema=node.INPUT_TYPES()
+        self.assertEqual(schema['optional']['prompt_optimizer'], ('T8_LLM_PROVIDER_CONFIG', {'lazy':True}))
+        with self.assertRaisesRegex(opt.OptimizationError, '连接'):
+            opt.PromptOptimizer(None,self.f.root,lambda:None,lambda message:None)
+
+    def test_cloud_call_has_no_automatic_retry_and_preserves_cancellation(self):
+        calls=[];closed=[]
+        m=SimpleNamespace(requests=SimpleNamespace(Session=lambda:SimpleNamespace(close=lambda:closed.append(True))),
+                          request_chat_completion=lambda **kwargs:calls.append(kwargs) or SimpleNamespace(text=native()),
+                          apply_chat_request_options=lambda payload,**kwargs:payload,
+                          _is_seedance_chat_endpoint=lambda url:False,REQUEST_TIMEOUT=(20,300))
+        backend=object.__new__(t8_adapter.T8Backend)
+        backend.module=m;backend.check=lambda:None;backend.api_key='not-a-real-secret';backend.url='http://fixture.invalid'
+        backend.model='test';backend.options={};backend.local=backend.strata=None
+        self.assertEqual(backend.complete(opt.messages('A scene')),native())
+        self.assertEqual(calls[0]['retry_delays'],());self.assertTrue(calls[0]['require_complete']);self.assertTrue(closed)
+
+    def test_local_backend_keeps_one_provider_until_explicit_release(self):
+        events=[]
+        provider=SimpleNamespace(complete=lambda *args,**kwargs:events.append('text') or native(),
+                                 close=lambda **kwargs:events.append(('release',kwargs)))
+        backend=object.__new__(t8_adapter.T8Backend);backend.local=provider;backend.check=lambda:None
+        backend.complete(opt.messages('First'));backend.complete(opt.messages('Second'))
+        self.assertEqual(events,['text','text'])
+        backend.close();self.assertEqual(events[-1],('release',{'force':True}))
+
+    def test_native_executor_skips_connected_t8_branch_when_disabled(self):
+        import execution
+        import nodes
+        events=[];received=[]
+        class Models:
+            FUNCTION='run';RETURN_TYPES=('MODEL','VAE','CLIP')
+            @classmethod
+            def INPUT_TYPES(cls):return {'required':{}}
+            def run(self):return (object(),object(),object())
+        class T8Branch:
+            FUNCTION='run';RETURN_TYPES=('T8_LLM_PROVIDER_CONFIG',)
+            @classmethod
+            def INPUT_TYPES(cls):return {'required':{}}
+            def run(self):events.append('T8 executed');return (CONFIG,)
+        class Workshop(H3DirectorWorkbench):
+            def generate(self,model,video_vae,audio_vae,clip,project_data,prompt_optimizer=None,**kwargs):
+                received.append(prompt_optimizer)
+                return (None,None,None,24.0,0,'probe')
+        class Output:
+            FUNCTION='run';RETURN_TYPES=();OUTPUT_NODE=True
+            @classmethod
+            def INPUT_TYPES(cls):return {'required':{'report':('STRING',{'forceInput':True})}}
+            def run(self,report):return ()
+        mappings={'OptimizerTestModels':Models,'OptimizerTestT8':T8Branch,
+                  'OptimizerTestWorkshop':Workshop,'OptimizerTestOutput':Output}
+        server=SimpleNamespace(client_id=None,send_sync=lambda *args:None,last_node_id=None)
+        with patch.dict(nodes.NODE_CLASS_MAPPINGS,mappings):
+            for active in (False,True):
+                p=default_project();p['settings']['prompt_optimization']=active
+                graph={'models':{'class_type':'OptimizerTestModels','inputs':{}},
+                       't8':{'class_type':'OptimizerTestT8','inputs':{}},
+                       'workshop':{'class_type':'OptimizerTestWorkshop','inputs':{
+                           'model':['models',0],'video_vae':['models',1],'audio_vae':['models',1],
+                           'clip':['models',2],'project_data':json.dumps(p),'prompt_optimizer':['t8',0]}},
+                       'output':{'class_type':'OptimizerTestOutput','inputs':{'report':['workshop',5]}}}
+                valid,_,outputs,errors=asyncio.run(execution.validate_prompt('bypass-probe',graph,None))
+                self.assertTrue(valid,errors)
+                executor=execution.PromptExecutor(server,cache_type=execution.CacheType.NONE,
+                                                  cache_args={'ram':0,'ram_inactive':0})
+                executor.execute(graph,'bypass-probe',execute_outputs=outputs)
+                self.assertTrue(executor.success,executor.status_messages)
+                self.assertEqual(len(events),int(active))
+                self.assertEqual(received[-1],CONFIG if active else None)
+
+
+if __name__=='__main__':unittest.main()

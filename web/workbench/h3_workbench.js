@@ -3,7 +3,7 @@ import {api} from '../../scripts/api.js';
 import {createEditor} from './editor.js';
 import {attachLayout} from './layout.js';
 
-const styleURL=new URL('./style.css',import.meta.url);styleURL.searchParams.set('v','0.1.0rc10');
+const styleURL=new URL('./style.css',import.meta.url);styleURL.searchParams.set('v','0.1.0rc14');
 let styleLink=document.querySelector('link[data-h3wb-style]');
 if(!styleLink){styleLink=document.createElement('link');styleLink.rel='stylesheet';styleLink.dataset.h3wbStyle='1';document.head.append(styleLink);}
 if(styleLink.href!==styleURL.href)styleLink.href=styleURL.href;
