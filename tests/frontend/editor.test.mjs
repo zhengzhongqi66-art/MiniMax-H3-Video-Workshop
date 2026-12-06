@@ -31,32 +31,68 @@ test('timeline zoom is view-only and survives scrolling, switching views and res
   const before=h.editor.getProject();assert.equal(h.root.querySelector('[data-timeline-zoom]'),null);
   h.root.querySelector('[data-action="timeline"]').click();
   const slider=h.root.querySelector('[data-timeline-zoom]'),viewport=h.root.querySelector('[data-timeline-viewport]');
-  assert.equal(slider.value,'1');assert.equal(h.root.querySelector('[data-timeline-ruler] .first').textContent,'0');
+  assert.equal(slider.value,'0');assert.equal(h.root.querySelector('[data-timeline-ruler] .first').textContent,'0');
   const frames=p.segments.reduce((n,s)=>n+s.frames-s.context,0);
   assert.equal(h.root.querySelector('[data-timeline-ruler] .last').textContent,String(Number((frames/24).toFixed(3))));
-  slider.value='4';h.event(slider,'input');viewport.scrollLeft=360;
+  slider.value='2';h.event(slider,'input');viewport.scrollLeft=360;
   assert.equal(h.root.querySelector('[data-timeline-content]').style.width,'400%');
   h.root.querySelector('[data-segment="1"]').click();assert.equal(viewport.scrollLeft,360);
   assert.deepEqual(h.editor.getProject().segments,before.segments);
   assert.deepEqual(h.editor.getProject().settings,{...before.settings,selected_segment:'next'});
   h.change('[data-unit]','frames');assert.equal(h.root.querySelector('[data-timeline-ruler] .last').textContent,String(frames));
   h.root.querySelector('[data-action="tabs"]').click();assert.equal(h.root.querySelector('[data-timeline-zoom]'),null);
-  h.root.querySelector('[data-action="timeline"]').click();assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'4');
-  const saved=h.editor.getProject();h.editor.setProject(saved);assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'4');
+  h.root.querySelector('[data-action="timeline"]').click();assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'2');
+  const saved=h.editor.getProject();h.editor.setProject(saved);assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'2');
   assert.equal(saved.ui.timeline_zoom,4);
  }finally{await h.close();}
 });
 
 test('zoomed timeline resizing uses the full track width and cancellation preserves duration',async()=>{
  const h=await harness();try{
-  h.root.querySelector('[data-action="timeline"]').click();h.change('[data-timeline-zoom]','4');
+  h.root.querySelector('[data-action="timeline"]').click();h.change('[data-timeline-zoom]','2');
   const track=h.root.querySelector('[data-segments]');track.getBoundingClientRect=()=>({width:1600});
   const before=h.editor.getProject().segments[0].frames,handle=h.root.querySelector('[data-resize="0"]');
   h.event(handle,'pointerdown',{pointerId:1,clientX:0});h.event(h.win,'pointermove',{pointerId:1,clientX:400});h.event(h.win,'pointerup',{pointerId:1});
   const expected=5+17*Math.ceil((before*1.25-5)/17);assert.equal(h.editor.getProject().segments[0].frames,expected);
   assert.equal(h.root.querySelector('[data-timeline-ruler] .last').textContent,String(Number((expected/24).toFixed(3))));
   h.event(h.root.querySelector('[data-resize="0"]'),'pointerdown',{pointerId:2,clientX:0});h.event(h.win,'pointermove',{pointerId:2,clientX:400});h.event(h.win,'pointercancel',{pointerId:2});
-  assert.equal(h.editor.getProject().segments[0].frames,expected);assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'4');
+  assert.equal(h.editor.getProject().segments[0].frames,expected);assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'2');
+ }finally{await h.close();}
+});
+
+test('timeline slider has three smaller and three larger steps around fit',async()=>{
+ const h=await harness();try{
+  h.root.querySelector('[data-action="timeline"]').click();
+  const slider=h.root.querySelector('[data-timeline-zoom]');
+  assert.equal(slider.min,'-3');assert.equal(slider.max,'3');assert.equal(slider.step,'1');
+  assert.equal(slider.value,'0');assert.equal(slider.getAttribute('aria-valuetext'),'适应');
+  const before=h.editor.getProject();
+  const viewport=h.root.querySelector('[data-timeline-viewport]');
+  for(const [step,scale] of [[-3,.125],[-2,.25],[-1,.5],[0,1],[1,2],[2,4],[3,8]]){
+   h.change('[data-timeline-zoom]',String(step));
+   const content=h.root.querySelector('[data-timeline-content]');
+   assert.equal(content.style.width,scale*100+'%');
+   assert.notEqual(h.win.getComputedStyle(content).minWidth,'100%');
+   assert.equal(h.editor.getProject().ui.timeline_zoom,scale);
+   assert.equal(slider.getAttribute('aria-valuetext'),scale===1?'适应':scale+'×');
+  }
+  viewport.scrollLeft=1000;h.change('[data-timeline-zoom]','-1');assert.equal(viewport.scrollLeft,0);
+  const saved=h.editor.getProject();h.editor.setProject(saved);
+  assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'-1');
+  assert.deepEqual(saved.segments,before.segments);assert.deepEqual(saved.settings,before.settings);
+ }finally{await h.close();}
+});
+
+test('saved timeline scale maps to slider steps and invalid values restore fit',async()=>{
+ const p=project();p.ui={view:'timeline',timeline_zoom:4};
+ const h=await harness(p);try{
+  assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'2');
+  assert.equal(h.root.querySelector('[data-timeline-content]').style.width,'400%');
+  for(const value of [undefined,null,0,-1,'invalid']){
+   h.editor.setProject({...p,ui:{view:'timeline',timeline_zoom:value}});
+   assert.equal(h.root.querySelector('[data-timeline-zoom]').value,'0');
+   assert.equal(h.root.querySelector('[data-timeline-scale]').textContent,'适应');
+  }
  }finally{await h.close();}
 });
 

@@ -5,7 +5,7 @@ import {attachDragAndDrop} from './drag.js';
 import {attachMentions} from './mentions.js';
 import {attachPrompt} from './prompt.js';
 import {resolveSize,selectedSize,referenceCanvas,referencePreset} from './resolution.js';
-import {timelineZoom,rulerMarks} from './timeline.js';
+import {timelineZoom,timelineZoomStep,timelineZoomFromStep,rulerMarks} from './timeline.js';
 export const FPS=24;
 export const align=n=>5+17*Math.ceil((Math.max(5,Math.round(Number(n)))-5)/17);
 const uid=()=>crypto.randomUUID().replaceAll('-','');
@@ -45,11 +45,14 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
    const left=viewport.scrollLeft/previousZoom*zoom;
    content.style.width=zoom*100+'%';
    const frames=project.segments.reduce((n,x)=>n+x.frames-x.context,0);
-   const width=(viewport.clientWidth||root.clientWidth||800)*zoom;
+   const viewportWidth=viewport.clientWidth||root.clientWidth||800;
+   const width=viewportWidth*zoom;
    const marks=rulerMarks(frames,width,unit);
    updateDOM(root.querySelector('[data-timeline-ruler]'),marks.map((mark,i)=>`<span class="timeline-tick ${mark.major?'major':''} ${i===0?'first':i===marks.length-1?'last':''}" style="left:${mark.frame/frames*100}%">${mark.label?`<span>${mark.label}</span>`:''}</span>`).join(''));
-   root.querySelector('[data-timeline-scale]').textContent=zoom===1?'适应':Number(zoom.toFixed(2))+'×';
-   viewport.scrollLeft=left;
+   const scaleLabel=zoom===1?'适应':zoom+'×';
+   root.querySelector('[data-timeline-scale]').textContent=scaleLabel;
+   root.querySelector('[data-timeline-zoom]').setAttribute('aria-valuetext',scaleLabel);
+   viewport.scrollLeft=Math.min(Math.max(0,left),Math.max(0,width-viewportWidth));
  }
  function message(text,bad=false){if(status===text&&error===bad)return;status=text;error=bad;const el=root.querySelector('[data-status]');if(el){el.textContent=text;el.classList.toggle('error',bad);}}
  function displayPrompt(){return seg().prompt;}
@@ -108,7 +111,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
       const url=escape(viewURL(a.file));return `<div class="asset" draggable="${!groups}" data-origin="library" data-asset="${escape(a.id)}"><button data-action="assign" data-id="${escape(a.id)}" ${groups?'disabled':''}>${kind==='image'?`<img src="${url}" alt="${escape(label(a))}" draggable="false" loading="lazy">`:kind==='video'?`<video src="${url}" draggable="false" muted preload="metadata"></video>`:'<span class="audio-mark">♫</span>'}<span class="name">${escape(label(a))}</span><span class="duration">${a.duration?Number(a.duration).toFixed(1)+'s':'图片'}</span></button><button class="remove asset-remove" type="button" draggable="false" aria-label="删除${escape(label(a))}" data-action="delete-asset" data-id="${escape(a.id)}">×</button></div>`;
     }).join('')}</div></section>`).join('')}</div><div class="upload-hint">拖入图片、视频或音频 · 库内拖动排序，拖到本段素材进行分配</div></section>
     <div class="row spread"><div class="row"><button data-action="tabs" aria-pressed="${view==='tabs'}">分段</button><button data-action="timeline" aria-pressed="${view==='timeline'}">时间轴</button></div><div class="row"><label>编辑单位 <select data-unit>${option('seconds','秒',unit)}${option('frames','帧',unit)}</select></label><button data-action="add" ${groups?'disabled':''}>＋ 下一段</button></div></div>
-    ${view==='timeline'?`<div class="row spread timeline-tools"><span class="muted">时间轴（${unit==='frames'?'帧':'秒'}）</span><label>缩放 <input data-timeline-zoom type="range" min="1" max="8" step="0.25" value="${zoom}" aria-label="时间轴缩放"><output data-timeline-scale>适应</output></label></div><div class="timeline-viewport" data-timeline-viewport tabindex="0" aria-label="片段时间轴"><div data-timeline-content style="width:${zoom*100}%"><div class="timeline-ruler" data-timeline-ruler aria-hidden="true"></div>`:''}
+    ${view==='timeline'?`<div class="row spread timeline-tools"><span class="muted">时间轴（${unit==='frames'?'帧':'秒'}）</span><label>缩放 <input data-timeline-zoom type="range" min="-3" max="3" step="1" value="${timelineZoomStep(zoom)}" aria-label="时间轴缩放" title="居中适应，向左缩小，向右放大，各三档"><output data-timeline-scale>适应</output></label></div><div class="timeline-viewport" data-timeline-viewport tabindex="0" aria-label="片段时间轴"><div data-timeline-content style="width:${zoom*100}%"><div class="timeline-ruler" data-timeline-ruler aria-hidden="true"></div>`:''}
     <div class="${view==='tabs'?'segment-tabs':'timeline'}" data-segments>${project.segments.map((x,i)=>`<button data-segment="${i}" data-action="select" aria-pressed="${i===selected}" ${view==='timeline'?`style="left:${starts[i]/sum*100}%;width:${x.frames/sum*100}%;z-index:${i===selected?2:1}"`:''}>片段 ${i+1} <span>${fmt(x.frames)}</span>${view==='timeline'&&!groups?`<span class="resize" data-resize="${i}"></span>`:''}</button>`).join('')}</div>${view==='timeline'?'</div></div>':''}
     <div class="row spread muted"><span>片段 ${selected+1} · ${fmt(begin)} - ${fmt(begin+s.frames)}</span><span>全片 ${fmt(sum)} · ${project.segments.length} 段</span></div>
     <div class="hint">连续分段衔接：本段时长包含 ${s.context} 帧重复前缀，新增 ${s.frames-s.context} 帧；前段画面保留，只去掉本段重复开头。${project.migrated_from===1?' 旧项目已迁移，原时长数值保留，全片时长现扣除衔接重复量。':''}</div>
@@ -140,14 +143,14 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  }
  const listeners=[];
  function listen(type,fn,capture=false){root.addEventListener(type,fn,capture);listeners.push([type,fn,capture]);}
- listen('input',e=>{if(e.target.matches('[data-timeline-zoom]')){const previous=zoom;zoom=timelineZoom(e.target.value);save();drawTimeline(previous);}else if(e.target.matches('[data-prompt]'))storePrompt(e.target.value);else if(e.target.matches('input'))e.target._h3Draft=true;});
+ listen('input',e=>{if(e.target.matches('[data-timeline-zoom]')){const previous=zoom;zoom=timelineZoomFromStep(e.target.value);save();drawTimeline(previous);}else if(e.target.matches('[data-prompt]'))storePrompt(e.target.value);else if(e.target.matches('input'))e.target._h3Draft=true;});
  listen('focusout',e=>{if(e.target.matches('[data-prompt]'))flush();});
  listen('toggle',e=>{if(e.target.hasAttribute('data-advanced'))detailsOpen=e.target.open;resize();},true);
  listen('change',e=>{
    const el=e.target,s=seg(),current=st(),audio=project.audio;
    el._h3Draft=false;
    if(el.matches('[data-prompt]'))return;
-   if(el.matches('[data-timeline-zoom]')){const previous=zoom;zoom=timelineZoom(el.value);save();drawTimeline(previous);return;}
+   if(el.matches('[data-timeline-zoom]')){const previous=zoom;zoom=timelineZoomFromStep(el.value);save();drawTimeline(previous);return;}
    if(el.matches('[data-unit]')){unit=el.value;save();render();return;}
    if(el.matches('[data-duration]')){s.frames=align(Number(el.value)*(unit==='frames'?1:24));save();message('段落时长已修改，需重新生成。');render();return;}
    if(el.matches('[data-reference-preset]')){

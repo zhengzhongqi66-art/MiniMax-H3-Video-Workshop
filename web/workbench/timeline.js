@@ -1,5 +1,11 @@
 // View-only scale: ruler positions and segment widths share the same frame axis.
-export const timelineZoom=value=>Math.min(8,Math.max(1,Number(value)||1));
+export function timelineZoom(value){
+ const scale=Number(value);
+ if(!Number.isFinite(scale)||scale<=0)return 1;
+ return 2**Math.min(3,Math.max(-3,Math.round(Math.log2(scale))));
+}
+export const timelineZoomStep=value=>Math.log2(timelineZoom(value));
+export const timelineZoomFromStep=value=>timelineZoom(2**Number(value));
 
 export function rulerMarks(frames,width,unit='seconds'){
  const total=Math.max(1,frames),pixels=Math.max(120,width);
