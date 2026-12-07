@@ -124,6 +124,50 @@ class ExecutorTests(unittest.TestCase):
         for n in [4,6]:
             with self.assertRaisesRegex(ValueError,'帧数'):ex.read_frame_batch(files,n)
 
+    def test_frame_codecs_are_exclusive_lossless_and_recoverable(self):
+        import numpy as np
+        self.run_project()
+        root=self.f.root/'output/h3_workbench'/self.p['id']/'cache'
+        folders=[p.parent for p in root.glob('*/complete.json')]
+        self.assertEqual(len(folders),3)
+        for folder in folders:
+            self.assertTrue((folder/'frames.npy').exists())
+            self.assertFalse((folder/'video.mkv').exists())
+        self.assertEqual(self.report(self.run_project())['cache_hits'],[1,2,3])
+        folder=folders[0]
+        frames=torch.rand(35,64,64,3)
+        raw=ex.write_frame_cache(folder,frames,'raw')
+        expected=np.load(raw)
+        ex.write_frame_cache(folder,frames,'ffv1')
+        self.assertFalse(raw.exists())
+        self.assertTrue(torch.equal((ex.read_frames(folder)*255).round().to(torch.uint8),torch.from_numpy(expected)))
+        ex.write_frame_cache(folder,frames,'raw')
+        self.assertFalse((folder/'video.mkv').exists())
+        self.assertTrue(np.array_equal(np.load(raw),expected))
+
+    def test_cancelled_raw_write_keeps_previous_frames_and_cleans_temporary_file(self):
+        import numpy as np
+        folder=self.f.root/'frames';folder.mkdir()
+        target=ex.write_frame_cache(folder,torch.zeros(20,4,4,3),'raw')
+        with patch.object(ex.mm,'throw_exception_if_processing_interrupted',side_effect=ex.mm.InterruptProcessingException):
+            with self.assertRaises(ex.mm.InterruptProcessingException):
+                ex.write_frame_cache(folder,torch.ones(20,4,4,3),'raw')
+        self.assertEqual(np.count_nonzero(np.load(target)),0)
+        self.assertEqual([p.name for p in folder.iterdir()],['frames.npy'])
+
+    def test_low_memory_output_uses_only_ffv1_and_reports_stage_timings(self):
+        self.p['settings'].update(output_mode='video',cache_codec='raw')
+        result=self.run_project();report=self.report(result)
+        self.assertEqual(report['effective']['cache_codec'],'ffv1')
+        root=self.f.root/'output/h3_workbench'/self.p['id']/'cache'
+        self.assertEqual(len(list(root.glob('*/video.mkv'))),3)
+        self.assertFalse(list(root.glob('*/frames.npy')))
+        self.assertEqual([s['segment'] for s in report['segment_timings']],[1,2,3])
+        for segment in report['segment_timings']:
+            stages={s['stage']:s for s in segment['stages']}
+            self.assertTrue({'encode','decode_video','decode_audio','cache_frames','cache_state'}<=stages.keys())
+            self.assertTrue(all(s['seconds']>=0 and s['status']=='complete' for s in stages.values()))
+
     def test_example_workflows_use_official_output_chain_and_valid_dynamic_save_fields(self):
         from comfy_extras.nodes_video import SaveVideo
         from comfy_api.latest._io import get_finalized_class_inputs,build_nested_inputs

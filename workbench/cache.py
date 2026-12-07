@@ -47,7 +47,7 @@ class SegmentCache:
         try:
             meta=json.loads((directory/'complete.json').read_text(encoding='utf-8'))
             if meta.get('key')!=key or meta.get('version')!=1:return None
-            if not (directory/'video.mkv').is_file():return None
+            if not any((directory/name).is_file() for name in ['frames.npy','video.mkv']):return None
             state=torch.load(directory/'state.pt',map_location='cpu',weights_only=True)
             return from_storage(state),meta
         except (OSError,ValueError,RuntimeError,EOFError,KeyError,pickle.UnpicklingError):return None

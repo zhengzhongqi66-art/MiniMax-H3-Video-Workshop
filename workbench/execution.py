@@ -9,6 +9,7 @@ import uuid
 import hashlib
 import inspect
 import shutil
+import os
 from fractions import Fraction
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from .project import compile_project,normalize,digest,align,affected_segments,va
 from .cache import SegmentCache,atomic_json
 from . import media
 from .mux import assemble
+from .segment_runtime import SegmentMonitor,evict_dead_h3_models,prepare_preview_model
 
 CODE_SIGNATURE=hashlib.sha256(b''.join(p.read_bytes() for folder in ['workbench','vendor/av_runtime']
         for p in sorted((Path(__file__).resolve().parents[1]/folder).rglob('*.py')))).hexdigest()
@@ -146,8 +148,36 @@ def write_frames(path,frames,codec='ffv1'):
 def read_frames(directory):
     path=Path(directory)
     if (path/'frames.npy').is_file():return torch.from_numpy(np.load(path/'frames.npy')).float()/255
-    video=InputImpl.VideoFromFile(str(path/'video.mkv'))
-    return video.get_components().images
+    import av
+    with av.open(str(path/'video.mkv')) as video:
+        frames=np.stack([frame.to_ndarray(format='rgb24') for frame in video.decode(video=0)])
+    return torch.from_numpy(frames).float()/255
+
+
+def write_frame_cache(directory,frames,codec):
+    """Publish one frame representation, converting raw pixels in bounded chunks."""
+    directory=Path(directory)
+    name='frames.npy' if codec=='raw' else 'video.mkv'
+    target=directory/name
+    temporary=directory/(uuid.uuid4().hex+'.'+name)
+    try:
+        if codec=='raw':
+            pixels=np.lib.format.open_memmap(temporary,mode='w+',dtype=np.uint8,shape=tuple(frames.shape))
+            try:
+                for start in range(0,len(frames),16):
+                    mm.throw_exception_if_processing_interrupted()
+                    chunk=frames[start:start+16].detach().cpu().numpy()
+                    pixels[start:start+16]=(chunk.clip(0,1)*255).round().astype(np.uint8)
+                pixels.flush()
+            finally:
+                del pixels
+        else:
+            write_frames(temporary,frames)
+        os.replace(temporary,target)
+        (directory/('video.mkv' if codec=='raw' else 'frames.npy')).unlink(missing_ok=True)
+        return target
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def read_frame_batch(paths,expected_frames):
@@ -262,12 +292,15 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
     original=None
     if project['audio']['mode']=='original':original=media.original_audio(master_plan)
     effective={k:st[k] for k in ['width','height','ref_image_size','selflift','low_steps','lowres_scale','upscaler','rho','w_min','w_max','highres_tiling','cfg','cache_codec']}
+    storage_codec='ffv1' if base['output_mode']=='video' else st['cache_codec']
+    effective['cache_codec']=storage_codec
     fn=getattr(sampler,'sampler_function',None)
     sampler_name=f"{getattr(fn,'__module__','')}.{getattr(fn,'__qualname__',type(fn).__name__)}"
     recipe={'version':1,'code':CODE_SIGNATURE,'model':source,'effective':effective,'sigmas':sigmas.tolist(),'seed':str(seed),
             'sampler':sampler_name,'audio':project['audio']}
     if not reliable:reports.append('上游模型配方无法完整追溯，本次不跨任务复用缓存。')
     states=[];keys=[];previous=None;previous_key=None;master_audio=None;files=[]
+    segment_timings=[]
     selected_set=set(indices);recomputed=[];hits=[];total=len(plan['segments']);dirty=False
     for index,segment in enumerate(plan['segments']):
         mm.throw_exception_if_processing_interrupted()
@@ -281,7 +314,11 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
         key=digest({'recipe':recipe,'segment':segment,'refs':refs,'previous':previous_key if segment['context'] else None,
                     'external':external_signatures[index] if external_signatures else None,
                     'master_assets':signatures if project['audio']['mode']=='original' else None})
-        keys.append(key);cached=cache.load(key) if base['cache'] else None
+        monitor=SegmentMonitor(index+1,total,st['selflift'],lambda value:progress(node_id,value))
+        evict_dead_h3_models()
+        with monitor.stage('cache_read','检查与读取分段缓存'):
+            cached=cache.load(key) if base['cache'] else None
+        keys.append(key)
         force=(base['force_rerun'] and index in selected_set) or (dirty and bool(segment['context']))
         if cached is not None and not force:
             state,meta=cached;hits.append(index+1)
@@ -289,15 +326,20 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
             if current and index>max(indices):
                 reports.append(f'片段{index+1}及其后续尚未生成最新版本；不输出混合旧片段的成片。')
                 break
-            progress(node_id,f'片段 {index+1}/{total}：编码与采样')
-            if base['clear_vram_between_segments']:gc.collect();mm.soft_empty_cache()
-            positive,target=media.encode(project,segment,clip,vae,audio_vae,external[index] if external else None)
+            if base['clear_vram_between_segments']:
+                with monitor.stage('cleanup','段间资源清理'):
+                    gc.collect();mm.soft_empty_cache()
+            with monitor.stage('encode','编码参考素材与提示词'):
+                positive,target=media.encode(project,segment,clip,vae,audio_vae,external[index] if external else None)
             c=segment['context'];soft=bool(c and project['audio']['mode']=='generate' and segment['sound']=='generate' and previous and previous.get('sound')=='generate')
-            sampling_model=model
+            segment_model=prepare_preview_model(model,monitor)
+            hires_model=prepare_preview_model(hires,monitor) if hires is not None else None
+            sampling_model=segment_model
             if c:
-                source_latent=continuation_source(previous,c,vae,audio_vae,reports)
-                positive,target,_,sampling_model=unpack(finite.MiniMaxH3FiniteLatentContinuation.execute(
-                    positive,target,index,c,soft,model,sigmas,previous_latent=source_latent))
+                with monitor.stage('continuation','准备音画续接'):
+                    source_latent=continuation_source(previous,c,vae,audio_vae,reports)
+                    positive,target,_,sampling_model=unpack(finite.MiniMaxH3FiniteLatentContinuation.execute(
+                        positive,target,index,c,soft,segment_model,sigmas,previous_latent=source_latent))
             fixed=project['audio']['mode'] in ['original','mute'] or segment['sound']=='mute'
             material_plan=media.make_plan(project,segment)
             if fixed:
@@ -309,14 +351,19 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
             if st['selflift']:
                 sampled=SelfLiftH3Sampler().sample(sampling_model,positive,positive,vae,target,sampler,sigmas,
                         seed,st['cfg'],int(st['low_steps']),float(st['lowres_scale']),float(st['rho']),
-                        float(st['w_min']),float(st['w_max']),st['upscaler'],model_hires=hires,
+                        float(st['w_min']),float(st['w_max']),st['upscaler'],model_hires=hires_model,
                         highres_tiling=st['highres_tiling'])[0]
                 if st['unload_upscaler']:_release_upscaler()
             else:
                 guider=unpack(BasicGuider.execute(sampling_model,positive))[0] if st['cfg']==1 else unpack(CFGGuider.execute(sampling_model,positive,positive,st['cfg']))[0]
                 noise=unpack(RandomNoise.execute(seed))[0]
                 sampled=unpack(SamplerCustomAdvanced.execute(noise,guider,sampler,sigmas,target))[0]
-            if base['clear_vram_before_decode']:gc.collect();mm.soft_empty_cache()
+                del guider,noise
+            del sampling_model,segment_model,hires_model
+            evict_dead_h3_models()
+            if base['clear_vram_before_decode']:
+                with monitor.stage('decode_cleanup','解码前资源清理'):
+                    gc.collect();mm.soft_empty_cache()
             lock_error=None
             if fixed:
                 actual=sampled['samples'].unbind()[1].detach().float().cpu()
@@ -324,10 +371,12 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
                 lock_error=float((actual-locked_anchor).abs().max())
                 if not torch.isfinite(actual).all():raise RuntimeError('采样后原音 Latent 出现非有限值')
             stream=sampled['samples'].unbind()[0] if getattr(sampled['samples'],'is_nested',False) else sampled['samples']
-            decoded=vae.decode(stream).detach().cpu()
+            with monitor.stage('decode_video','解码视频'):
+                decoded=vae.decode(stream).detach().cpu()
             if decoded.ndim==5:decoded=decoded.reshape(-1,*decoded.shape[-3:])
             if decoded.ndim!=4:raise RuntimeError(f'VAE 返回未支持的图像形状：{tuple(decoded.shape)}')
-            decoded_audio=audio if fixed else vae_decode_audio(audio_vae,sampled)
+            with monitor.stage('decode_audio','解码音频'):
+                decoded_audio=audio if fixed else vae_decode_audio(audio_vae,sampled)
             _,visible,joined_audio=unpack(finite.MiniMaxH3FiniteSegmentFinalize.execute(
                 sampled,decoded,index,c,trim_audio_head=not soft,audio=decoded_audio))
             if len(visible)!=segment['visible_frames']:raise RuntimeError(f'片段{index+1}解码帧数错误：{len(visible)}')
@@ -339,16 +388,19 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
                    'audio_tail_frames':tail_frames,'audio':joined_audio,'soft_frames':c if soft else 0,
                    'frames':segment['visible_frames'],'tail_padding':0,'sound':segment['sound'],
                    'generation':uuid.uuid4().hex,'audio_lock_max_error':lock_error}
-            d=cache.directory(key);cache.invalidate(key);write_frames(d/'video.mkv',visible)
-            if st['cache_codec']=='raw' and (base['cache'] or base['output_mode']=='frames'):np.save(d/'frames.npy',(visible.numpy().clip(0,1)*255).round().astype(np.uint8))
-            else:(d/'frames.npy').unlink(missing_ok=True)
-            if base['cache']:cache.save(key,state,{'segment_id':segment['id'],'frames':segment['visible_frames'],'seed':str(seed)})
+            d=cache.directory(key);cache.invalidate(key)
+            with monitor.stage('cache_frames','保存 '+storage_codec+' 画面缓存'):
+                write_frame_cache(d,visible,storage_codec)
+            if base['cache']:
+                with monitor.stage('cache_state','保存音画续接与恢复状态'):
+                    cache.save(key,state,{'segment_id':segment['id'],'frames':segment['visible_frames'],'seed':str(seed)})
             recomputed.append(index+1)
             del decoded,visible,target,positive,sampled,stream
             gc.collect()
+        segment_timings.append({'segment':index+1,'cache_hit':index+1 in hits,'stages':monitor.timings})
         dirty=index+1 in recomputed
         previous=state;previous_key=digest([key,state.get('generation',key)])
-        states.append({'frames':state['frames'],'audio_lock_max_error':state.get('audio_lock_max_error')});files.append(cache.directory(key)/'video.mkv')
+        states.append({'frames':state['frames'],'audio_lock_max_error':state.get('audio_lock_max_error')});files.append(cache.directory(key)/('frames.npy' if storage_codec=='raw' else 'video.mkv'))
         master_audio=append_audio(master_audio,state['audio'],state.get('soft_frames',0))
         progress(node_id,f'片段 {index+1}/{total}：完成')
     complete=len(files)==total
@@ -359,7 +411,7 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
             'planned_frames':plan['frames'],'fps':24,'recomputed':recomputed,'cache_hits':hits,
             'effective':effective,'sigmas':sigmas.tolist(),'notes':reports,
             'audio_lock_max_errors':[s['audio_lock_max_error'] for s in states],
-            'continuity_spec':'native_av_windows',
+            'continuity_spec':'native_av_windows','segment_timings':segment_timings,
             'segments':[{'id':s['id'],'visible':s['visible_frames'],'context':s['context'],'sample':s['sample_frames'],'tail':0} for s in plan['segments']]}
     if optimizer is not None:
         report['prompt_optimization']=optimizer.records

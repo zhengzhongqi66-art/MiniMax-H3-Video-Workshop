@@ -2,7 +2,7 @@
 
 管理图片、视频和音频素材，按片段编排并生成长视频。
 
-基于 ComfyUI 的 MiniMax H3 Ref2VA 视频创作节点，当前版本为 **0.1.0rc23**。
+基于 ComfyUI 的 MiniMax H3 Ref2VA 视频创作节点，当前版本为 **0.1.0rc24**。
 
 ## 功能
 
@@ -80,6 +80,8 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 SelfLift 使用 Euler；关闭 SelfLift 后可选择其他原生采样器。外接 `SAMPLER` 或 `SIGMAS` 时，对应控制由外部节点接管。
 
 标准输出为完整 `IMAGE / AUDIO / fps`，交由 `CreateVideo → SaveVideo` 编码和预览。低内存模式保留 `VIDEO` 输出，可直接连接 `SaveVideo`。
+
+帧缓存按设置选择 raw 或 FFV1，每段保存一种画面格式及独立的音画恢复状态；低内存视频输出使用 FFV1。采样预览沿用外接 Model Preview Override，在工坊执行期间最多抽取 16 帧、输出长边不超过 512、帧率不超过 12fps。工坊状态栏显示当前片段及低清／高清阶段，编码、采样、解码与缓存耗时记录在控制台和输出报告的 `segment_timings` 中。
 
 节点注册 ID 为 `H3DirectorWorkbench`，输入输出接口保持兼容。当前为候选版本，模型效果和资源需求取决于素材、配置与运行环境。
 
