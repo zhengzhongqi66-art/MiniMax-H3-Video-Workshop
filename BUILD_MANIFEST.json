@@ -55,7 +55,7 @@
     "web/workbench/assets.js": "42308dfded05284796edca5762fe3a424bf47a36b36bbaf627c757bfbdf3e169",
     "web/workbench/dom.js": "303f28b976d1020cf34216ca7067f4ed90cc2ff4361eebce0968583e51b24cae",
     "web/workbench/drag.js": "79ce596b83800da74e5f36f5dce17942b0dc3e61a1f37d64f3d15b3f008e315c",
-    "web/workbench/editor.js": "8fd823aaf91aea45b3be6af196c96e304e7e508906f7c2bb373cadecff1e836e",
+    "web/workbench/editor.js": "30d7e39aa5ebbb89d1287b2e5066ee7079ea05bdb0e6dc14018da437e68d5449",
     "web/workbench/h3_workbench.js": "276c901dc465b4b07efa79b65d716d77cea27fd3076f73f086f99945462c3b42",
     "web/workbench/layout.js": "97488b0933b755e1a92afc8094ee2f0774a4cfdda831302c03fa4d20a2a2d5b5",
     "web/workbench/mentions.js": "7536bae07f375d7c1ff5af0d93bc9aaf9f6aac9dff98c87d419bb64171e1f7cb",
