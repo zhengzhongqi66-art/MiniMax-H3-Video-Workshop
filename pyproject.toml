@@ -1,7 +1,7 @@
 [project]
 name = "comfyui-h3-director-workbench"
 description = "MiniMax H3 视频工坊：素材管理、分段编排与长视频生成。"
-version = "0.1.0"
+version = "0.1.1"
 readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.10"

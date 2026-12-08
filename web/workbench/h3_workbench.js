@@ -4,7 +4,7 @@ import {createEditor} from './editor.js';
 import {attachLayout} from './layout.js';
 import {syncOptimizerGate,gateOptimizerPrompt} from './optimizer_gate.js';
 
-const styleURL=new URL('./style.css',import.meta.url);styleURL.searchParams.set('v','0.1.0');
+const styleURL=new URL('./style.css',import.meta.url);styleURL.searchParams.set('v','0.1.1');
 let styleLink=document.querySelector('link[data-h3wb-style]');
 if(!styleLink){styleLink=document.createElement('link');styleLink.rel='stylesheet';styleLink.dataset.h3wbStyle='1';document.head.append(styleLink);}
 if(styleLink.href!==styleURL.href)styleLink.href=styleURL.href;
