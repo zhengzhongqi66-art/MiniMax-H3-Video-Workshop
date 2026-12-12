@@ -252,7 +252,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
          flush,validate,destroy(){flush();disposed=true;clearTimeout(saveTimer);timelineObserver?.disconnect();dragCleanup?.();dnd.destroy();mentions.destroy();promptEditor.destroy();for(const [type,fn,capture]of listeners)root.removeEventListener(type,fn,capture);root.querySelectorAll('video,audio').forEach(el=>el.pause());},
          refresh:render,getProject:()=>clone(project),message,
          optimization(report){if(storeOptimized(report))render();},
-         result(output){const report=output.h3_workbench?.[0];if(report){if(report.project_id&&report.project_id!==project.id)return;lastReport=report;project.settings.seed=report.seed;save();message(report.complete?'生成完成 · '+report.frames+' 帧，请在下游保存视频':'当前片段完成；后续需补跑。');}
+         result(output){const report=output.h3_workbench?.[0];if(report){if(report.project_id&&report.project_id!==project.id)return;lastReport=report;project.settings.seed=report.seed;save();message(report.output_scope==='current'?'当前片段 '+report.output_segment+' 音画已输出 · '+report.frames+' 帧，请在下游保存视频':report.complete?'生成完成 · '+report.frames+' 帧，请在下游保存视频':'当前片段完成；后续需补跑。');}
            if(report)storeOptimized(report);
            render();},
         };

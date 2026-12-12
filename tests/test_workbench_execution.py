@@ -69,11 +69,102 @@ class ExecutorTests(unittest.TestCase):
 
     def test_forced_middle_rerun_cannot_reuse_old_descendant_even_on_retry(self):
         self.run_project()
+        root=self.f.root/'output/h3_workbench'/self.p['id']
+        full_manifest=(root/'manifest.json').read_bytes()
         current=copy.deepcopy(self.p);current['settings'].update(run_scope='current',selected_segment='s1',force_rerun=True)
         partial=self.run_project(current);r=self.report(partial)
         self.assertEqual(r['recomputed'],[2]);self.assertFalse(r['complete']);self.assertNotIn('videos',partial['ui'])
+        self.assertEqual(r['output_scope'],'current');self.assertEqual(r['frames'],17)
+        self.assertEqual(len(partial['result'][1]),17)
+        self.assertEqual((root/'manifest.json').read_bytes(),full_manifest)
+        single=json.loads((root/'current-segment-manifest.json').read_text('utf-8'))
+        self.assertEqual(single['segment_id'],'s1');self.assertEqual(len(single['keys']),1)
         restored=self.report(self.run_project())
         self.assertEqual(restored['cache_hits'],[1,2]);self.assertEqual(restored['recomputed'],[3]);self.assertTrue(restored['complete'])
+        self.assertEqual(restored['frames'],56);self.assertEqual(restored['output_scope'],'all')
+
+    def test_current_middle_exports_only_its_visible_frames_and_generated_audio_to_official_save(self):
+        import av
+        from fractions import Fraction
+        from comfy_extras.nodes_video import CreateVideo,SaveVideo
+        self.p['settings'].update(run_scope='current',selected_segment='s1')
+        waves=[]
+        def decode_audio(vae,samples):
+            wave=torch.arange(44000,dtype=torch.float32).reshape(1,1,-1)/88000+self.calls/10
+            waves.append(wave)
+            return {'waveform':wave,'sample_rate':48000}
+        def decode_video(vae,video):return torch.full((1,22,64,64,3),self.calls/10)
+        with patch.object(ex,'vae_decode_audio',side_effect=decode_audio), \
+             patch.object(VideoVAE,'decode',decode_video), \
+             patch.object(ex,'assemble',side_effect=AssertionError('Standard output must not encode internally')):
+            result=self.run_project()
+        report=self.report(result);_,images,audio,fps,count,_=result['result']
+        self.assertEqual(self.calls,2);self.assertEqual(report['recomputed'],[1,2])
+        self.assertEqual(report['output_start_frame'],22);self.assertEqual(report['processed_frames'],39)
+        self.assertEqual(report['output_segment'],2);self.assertEqual(report['output_segment_id'],'s1')
+        self.assertEqual(count,17);self.assertEqual(len(images),17);self.assertEqual(fps,24)
+        self.assertTrue(torch.allclose(images,torch.full_like(images,.2)))
+        self.assertTrue(torch.equal(audio['waveform'],waves[1][...,10000:44000]))
+        created=CreateVideo.execute(images=images,fps=fps,audio=audio).args[0]
+        with patch.object(SaveVideo,'hidden',SimpleNamespace(prompt=None,extra_pnginfo=None)):
+            SaveVideo.execute(video=created,filename_prefix='single/H3',format={'format':'mp4','codec':{'codec':'h264','encoding':{'encoding':'auto'}}})
+        target=next((self.f.root/'output/single').glob('*.mp4'))
+        with av.open(str(target)) as source:
+            self.assertEqual(len(source.streams.audio),1)
+            times=[Fraction(f.pts)*f.time_base for f in source.decode(video=0)]
+        self.assertEqual(times,[Fraction(i,24) for i in range(17)])
+
+    def test_current_first_middle_and_last_ignore_later_cached_independent_segments(self):
+        for segment in self.p['segments']:segment['context']=0
+        self.run_project();calls=self.calls
+        for index in range(3):
+            with self.subTest(index=index):
+                current=copy.deepcopy(self.p)
+                current['settings'].update(run_scope='current',selected_segment=f's{index}')
+                result=self.run_project(current);report=self.report(result)
+                self.assertEqual(self.calls,calls)
+                self.assertEqual(report['cache_hits'],list(range(1,index+2)))
+                self.assertEqual(report['output_start_frame'],index*22)
+                self.assertEqual(report['complete'],index==2)
+                self.assertEqual(report['output_scope'],'current')
+                self.assertEqual(len(result['result'][1]),22);self.assertEqual(result['result'][4],22)
+
+    def test_current_fixed_audio_is_silent_or_exact_original_timeline_interval(self):
+        for mode in ['mute','original']:
+            with self.subTest(mode=mode):
+                current=copy.deepcopy(self.p)
+                current['settings'].update(run_scope='current',selected_segment='s1')
+                current['assets']=copy.deepcopy(self.f.project['assets'])
+                current['audio']={**self.f.project['audio'],'mode':mode}
+                result=self.run_project(current);audio=result['result'][2]
+                self.assertEqual(audio['waveform'].shape[-1],round(17/24*audio['sample_rate']))
+                if mode=='mute':self.assertEqual(torch.count_nonzero(audio['waveform']),0)
+                else:
+                    begin=round((.25+22/24)*44100);count=round(17/24*44100)
+                    self.assertTrue(torch.equal(audio['waveform'],self.f.samples[...,begin:begin+count]))
+
+    def test_current_standard_export_supports_both_frame_codecs_and_cleans_temporary_storage(self):
+        for codec in ['raw','ffv1']:
+            with self.subTest(codec=codec):
+                current=copy.deepcopy(self.p)
+                current['settings'].update(run_scope='current',selected_segment='s1',cache=False,cache_codec=codec)
+                result=self.run_project(current)
+                self.assertEqual(len(result['result'][1]),17)
+                self.assertEqual(result['result'][2]['waveform'].shape[-1],round(17/24*44100))
+                root=self.f.root/'output/h3_workbench'/self.p['id']
+                self.assertFalse(list((root/'temporary').glob('*')))
+
+    def test_current_low_memory_video_contains_only_selected_segment(self):
+        import av
+        self.p['settings'].update(run_scope='current',selected_segment='s1',output_mode='video')
+        result=self.run_project()
+        self.assertEqual(self.report(result)['delivery'],'video')
+        self.assertEqual(result['result'][4],17)
+        root=self.f.root/'output/h3_workbench'/self.p['id']
+        target=next(root.glob('film-*.mp4'))
+        with av.open(str(target)) as source:
+            self.assertEqual(len(source.streams.audio),1)
+            self.assertEqual(len(list(source.decode(video=0))),17)
 
     def test_no_recovery_cache_cleans_temporary_segments_but_keeps_movie(self):
         self.p['settings'].update(cache=False,output_mode='video')

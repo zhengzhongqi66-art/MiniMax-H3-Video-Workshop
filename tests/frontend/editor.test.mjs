@@ -411,6 +411,16 @@ test('director never mounts a final video player, including legacy videos return
   const mode=h.root.querySelector('[data-field="settings.output_mode"]');assert.match(mode.textContent,/创建视频 → 保存视频/);
  }finally{await h.close();}
 });
+
+test('current segment delivery directs saving even when the whole project is incomplete',async()=>{
+ const h=await harness();try{
+  for(const complete of [false,true]){
+   h.editor.result({h3_workbench:[{seed:'42',complete,frames:170,output_scope:'current',output_segment:2}]});
+   assert.match(h.root.querySelector('[data-status]').textContent,/当前片段 2 音画已输出.*170 帧.*下游保存视频/);
+   assert.doesNotMatch(h.root.querySelector('[data-status]').textContent,/后续需补跑/);
+  }
+ }finally{await h.close();}
+});
 test('dropping an already assigned asset on another segment selects it without duplicating or losing its prompt',async()=>{
  const p=project();p.segments.push({...structuredClone(p.segments[0]),id:'second',context:22,prompt:'第二段 <Picture 1>'});
  const h=await harness(p);try{

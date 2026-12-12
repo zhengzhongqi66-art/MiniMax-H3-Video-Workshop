@@ -304,9 +304,9 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
     selected_set=set(indices);recomputed=[];hits=[];total=len(plan['segments']);dirty=False
     for index,segment in enumerate(plan['segments']):
         mm.throw_exception_if_processing_interrupted()
-        # A current-segment request must never start a paid optimization for a later segment.
-        if optimizer is not None and current and index>max(indices):
-            reports.append(f'片段{index+1}及其后续尚未生成最新版本；不输出混合旧片段的成片。')
+        # Current runs deliver exactly the selected segment, even if later caches exist.
+        if current and index>max(indices):
+            reports.append('本次仅导出选中片段；后续片段未在本次运行中处理。')
             break
         if optimizer is not None:
             segment=prepared[index]
@@ -323,9 +323,6 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
         if cached is not None and not force:
             state,meta=cached;hits.append(index+1)
         else:
-            if current and index>max(indices):
-                reports.append(f'片段{index+1}及其后续尚未生成最新版本；不输出混合旧片段的成片。')
-                break
             if base['clear_vram_between_segments']:
                 with monitor.stage('cleanup','段间资源清理'):
                     gc.collect();mm.soft_empty_cache()
@@ -404,26 +401,40 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
         master_audio=append_audio(master_audio,state['audio'],state.get('soft_frames',0))
         progress(node_id,f'片段 {index+1}/{total}：完成')
     complete=len(files)==total
-    actual_frames=sum(s['frames'] for s in states)
-    if original is not None:master_audio=trim_audio(original,0,actual_frames)
-    else:master_audio=trim_audio(master_audio,0,actual_frames)
+    processed_frames=sum(s['frames'] for s in states)
+    actual_frames=processed_frames
+    output_start=0
+    if current:
+        actual_frames=states[-1]['frames'];output_start=processed_frames-actual_frames
+        files=files[-1:];keys=keys[-1:]
+        # Generated soft audio still contains its continuation prefix; frame caches do not.
+        master_audio=trim_audio(original,output_start,actual_frames) if original is not None else \
+                     trim_audio(previous['audio'],previous.get('soft_frames',0),actual_frames)
+    else:
+        master_audio=trim_audio(original if original is not None else master_audio,0,actual_frames)
     report={'project_id':project['id'],'seed':str(seed),'complete':complete,'frames':actual_frames,
             'planned_frames':plan['frames'],'fps':24,'recomputed':recomputed,'cache_hits':hits,
             'effective':effective,'sigmas':sigmas.tolist(),'notes':reports,
             'audio_lock_max_errors':[s['audio_lock_max_error'] for s in states],
             'continuity_spec':'native_av_windows','segment_timings':segment_timings,
             'segments':[{'id':s['id'],'visible':s['visible_frames'],'context':s['context'],'sample':s['sample_frames'],'tail':0} for s in plan['segments']]}
+    report['output_scope']='current' if current else 'all'
+    if current:
+        report.update(output_segment=indices[0]+1,output_segment_id=selected,
+                      output_start_frame=output_start,processed_frames=processed_frames)
     if optimizer is not None:
         report['prompt_optimization']=optimizer.records
         report['optimizer_resources_released']=optimizer.released
     if project.get('migrated_from')==1:reports.append('旧项目已按 连续采样窗口解释：本段长度包含衔接重复量，全片扣除重复前缀。')
     atomic_json(directory/'latest-report.json',report)
     report_text=json.dumps(report,ensure_ascii=False,indent=2)
-    if not complete:
+    if not complete and not current:
         blocker=ExecutionBlocker(None)
         return {'ui':{'h3_workbench':[report]},'result':(blocker,blocker,master_audio,24.0,actual_frames,report_text)}
     video=ExecutionBlocker(None);images=ExecutionBlocker(None)
     manifest={'version':1,'keys':keys,'output_mode':base['output_mode'],'frames':actual_frames,'seed':str(seed)}
+    if current:
+        manifest.update(output_scope='current',segment_id=selected,start_frame=output_start)
     if base['output_mode']=='frames':
         progress(node_id,'准备图像与音频输出')
         images=read_frame_batch(files,actual_frames)
@@ -436,9 +447,10 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
         video=InputImpl.VideoFromFile(str(final));report['delivery']='video'
         manifest['output']=str(final.relative_to(Path(folder_paths.get_output_directory()).resolve()))
     atomic_json(directory/'latest-report.json',report);report_text=json.dumps(report,ensure_ascii=False,indent=2)
-    atomic_json(directory/'manifest.json',manifest)
+    # A segment export must not replace the previous full-film manifest.
+    atomic_json(directory/('current-segment-manifest.json' if current else 'manifest.json'),manifest)
     if not base['cache']:
         cleanup=cache.root.resolve();cleanup.relative_to((directory/'temporary').resolve())
         shutil.rmtree(cleanup)
-    progress(node_id,'生成完成，请在下游保存视频')
+    progress(node_id,'当前片段音画已输出，请在下游保存视频' if current else '生成完成，请在下游保存视频')
     return {'ui':{'h3_workbench':[report]},'result':(video,images,master_audio,24.0,actual_frames,report_text)}
