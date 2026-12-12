@@ -75,6 +75,8 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 
 图片和视频默认保留源比例与内容，按 H3 的尺寸要求处理。高级设置可指定参考画布、源区间、视频用途和画面适配；降低参考分辨率可减少编码负担，也可能损失细节。
 
+高级设置的全部选项、默认值、作用范围、外接节点优先级和使用示例，见 [高级设置说明](ADVANCED_SETTINGS.md)。
+
 ### 采样与输出
 
 SelfLift 使用 Euler；关闭 SelfLift 后可选择其他原生采样器。外接 `SAMPLER` 或 `SIGMAS` 时，对应控制由外部节点接管。
