@@ -18,7 +18,7 @@
 
 ## RunningHub 部署
 
-从本仓库的 `main` 同步，插件目录名保持为 `MiniMax-H3-Video-Workshop`。节点显示名为「MiniMax H3 视频工坊」，注册 ID 为 `H3DirectorWorkbench`。本版素材库标题旁显示 `v0.1.3+RH`。模型权重由运行环境提供，不包含在仓库内。
+从本仓库的 `main` 同步，插件目录名保持为 `MiniMax-H3-Video-Workshop`。节点显示名为「MiniMax H3 视频工坊」，注册 ID 为 `H3DirectorWorkbench`。模型权重由运行环境提供，不包含在仓库内。
 
 ## 本地标准版迁移
 

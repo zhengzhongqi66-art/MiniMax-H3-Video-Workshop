@@ -169,6 +169,7 @@ test('external-controlled material assignments and sorting remain read-only',asy
 test('library gives images half the width and four columns, with one-and-a-half rows and internal scrolling',async()=>{
  const p=project();for(let i=0;i<30;i++)p.assets.push({id:'extra'+i,kind:'image',name:'very-long-original-'+i+'.png',file:'extra.png'});
  const h=await harness(p);try{
+  assert.equal(h.root.querySelector('.library-panel > .row > span').textContent,'素材库');
   const css=h.win.getComputedStyle(h.root.querySelector('.bin-items'));
   assert.equal(css.gridAutoRows,'104px');assert.equal(css.gap,'8px 5px');assert.equal(parseInt(css.height),1.5*parseInt(css.gridAutoRows)+parseInt(css.gap));assert.equal(css.gridTemplateColumns,'repeat(4,72px)');assert.equal(css.overflowY,'scroll');
   assert.equal(h.win.getComputedStyle(h.root.querySelector('.library')).gridTemplateColumns,'2fr 1fr 1fr');
