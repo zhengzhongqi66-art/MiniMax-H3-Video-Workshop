@@ -1,4 +1,4 @@
-"""Learned latent-space lifter for MiniMax H3 (3D-conv upscaler).
+"""Learned latent-space lifter for MiniMax H3 (2D/3D Conv AutoLift).
 
 Bundles the inference architecture of the Minimax H3 Latent Upscaler
 (LBH-123-AI/Minimax_h3_latent_Upscaler, architecture drawing on the LTX 2.3
@@ -8,6 +8,7 @@ lifter described by the paper. The checkpoint is expected under
 ComfyUI/models/latent_upscale_models/.
 """
 
+from functools import lru_cache
 import logging
 import os
 
@@ -22,6 +23,7 @@ import folder_paths
 from comfy.ldm.minimax.vae import LATENTS_MEAN, LATENTS_STD
 
 from .diagnostics import log_memory
+from .h3_upscaler_2d import LatentResizer2D
 
 _FOLDER = "latent_upscale_models"
 
@@ -278,20 +280,10 @@ def _canonical_weight_key(name):
 
 
 def checkpoint_is_h3_compatible(model_name):
-    """Cheaply reject unrelated safetensors without loading their tensors."""
-
-    path = _model_path(model_name)
-    if path is None:
-        return False
-    if os.path.splitext(path)[1].lower() != ".safetensors":
-        # PyTorch checkpoints have no cheap header-only key reader. Let the
-        # regular loader validate these less common files.
-        return "h3" in str(model_name).lower() or "minimax" in str(model_name).lower()
     try:
-        from safetensors import safe_open
-        with safe_open(path, framework="pt", device="cpu") as checkpoint:
-            return any(_canonical_weight_key(key) == "conv_in.weight" for key in checkpoint.keys())
-    except Exception:
+        inspect_checkpoint(model_name)
+        return True
+    except (ValueError, OSError):
         return False
 
 
@@ -307,7 +299,7 @@ def list_upscaler_models():
                 if os.path.splitext(f)[1].lower() in (".pth", ".safetensors"):
                     names.append(os.path.relpath(os.path.join(root, f), p))
     # Keep every file visible, matching ComfyUI's model-directory behavior,
-    # while putting checkpoints that implement the H3 3D latent-lifter
+    # while putting checkpoints that implement the H3 2D/3D latent-lifter
     # architecture first so an empty/new planner never defaults to an LTX model.
     return sorted(set(names), key=lambda name: (not checkpoint_is_h3_compatible(name), name.lower()))
 
@@ -344,21 +336,115 @@ def _detect_arch(sd):
 
 
 def _normalize_checkpoint_keys(state_dict):
+    # Accept author exports as well as common training/combined checkpoints.
+    for _ in range(5):
+        if not isinstance(state_dict, dict):
+            break
+        nested = next((state_dict[k] for k in ("state_dict", "model", "upscaler")
+                       if isinstance(state_dict.get(k), dict)), None)
+        if nested is None:
+            break
+        if nested is state_dict:
+            raise ValueError("递归放大模型权重")
+        state_dict = nested
     if not isinstance(state_dict, dict):
-        raise ValueError("SelfLift: latent upscaler checkpoint is not a state dictionary")
-    normalized = {_canonical_weight_key(name): value for name, value in state_dict.items()}
+        raise ValueError("放大模型不是有效的权重字典")
+    import re
+    scoped = {k: v for k, v in state_dict.items()
+              if re.match(r"^(?:(?:state_dict|model|module)\.)*upscaler\.", str(k))}
+    normalized = {}
+    for name, value in (scoped or state_dict).items():
+        key = _canonical_weight_key(name)
+        if key in normalized:
+            raise ValueError(f"放大模型键重复：{key}")
+        normalized[key] = value
     return normalized
 
 
+def _architecture(sd):
+    two = sd.get("resizer.conv_in.weight")
+    three = sd.get("conv_in.weight")
+    if (two is None) == (three is None):
+        raise ValueError("未找到唯一的 H3 2D/3D 输入卷积；不支持 LTX 或像素放大器")
+    weight = two if two is not None else three
+    if tuple(weight.shape[1:]) != ((24, 3, 3) if two is not None else (24, 3, 3, 3)):
+        raise ValueError("卷积维度不匹配，要求 H3 24 通道视频 latent")
+    if three is not None:
+        return "3D", _detect_arch(sd)
+    legacy = "resizer.embed.linear.0.weight" not in sd
+    emb = sd["resizer.embed.0.weight" if legacy else "resizer.embed.linear.0.weight"]
+    if emb.ndim != 2 or emb.shape[1] not in ((1,) if legacy else (64, 96)):
+        raise ValueError("不支持该 H3 2D 权重的倍率编码")
+    temporal = sd.get("temporal_blocks.0.dwconv.weight")
+    if not legacy and temporal is None:
+        raise ValueError("H3 2D Conv v1 缺少时序卷积权重")
+    kernel = temporal.shape[2] if temporal is not None else 0
+    if temporal is not None and kernel % 2 != 1:
+        raise ValueError("2D 时序卷积核必须为奇数")
+    def count(side):
+        return sum(k.startswith("resizer." + side + "_blocks.") and k.endswith(".in_layers.2.weight")
+                   for k in sd)
+    if not count("in") or not count("out"):
+        raise ValueError("2D 残差块不完整")
+    return "2D", dict(channels=two.shape[0], in_blocks=count("in"), out_blocks=count("out"),
+                      embed_dim=emb.shape[0], tier_dim=32 if emb.shape[1] == 96 else 0,
+                      kernel=kernel, legacy=legacy)
+
+
+def _build(sd):
+    kind, cfg = _architecture(sd)
+    with torch.device("meta"):
+        model = (LatentResizer2D if kind == "2D" else LatentResizer3D)(**cfg)
+    model.load_state_dict(sd, strict=True, assign=True)
+    return kind, model
+
+
+def _identity(model_name):
+    path = _model_path(model_name)
+    if not path:
+        raise FileNotFoundError(f"缺少放大模型：{model_name}")
+    stat = os.stat(path)
+    return (os.path.realpath(path), stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+
+
+@lru_cache(maxsize=128)
+def _inspect(identity):
+    # Validate *all* keys and dimensions without materializing neural weights.
+    path = identity[0]
+    if path.lower().endswith((".safetensors", ".sft")):
+        from safetensors import safe_open
+        with safe_open(path, framework="pt", device="cpu") as f:
+            sd = {}
+            for key in f.keys():
+                entry = f.get_slice(key)
+                floating = entry.get_dtype().startswith(("F", "BF"))
+                sd[key] = torch.empty(entry.get_shape(), device="meta",
+                                      dtype=torch.float32 if floating else torch.int8)
+    else:
+        import zipfile
+        sd = torch.load(path, map_location="meta", weights_only=True, mmap=zipfile.is_zipfile(path))
+    sd = _normalize_checkpoint_keys(sd)
+    if not all(isinstance(value, torch.Tensor) and value.is_floating_point() for value in sd.values()):
+        raise ValueError("H3 放大器需要浮点权重")
+    kind, model = _build(sd)
+    return kind, bool(getattr(model, "tier_dim", 0))
+
+
+def inspect_checkpoint(model_name):
+    identity = _identity(model_name)
+    try:
+        kind, sharpness = _inspect(identity)
+    except Exception as exc:
+        raise ValueError(f"不兼容或损坏的 H3 放大模型 {model_name}：{str(exc)[:250]}") from exc
+    import hashlib
+    stamp = hashlib.sha256(repr(identity).encode()).hexdigest()
+    return {"architecture": kind, "sharpness": sharpness, "revision": stamp}
+
+
 def _normalize_checkpoint_dtype(state_dict, model_name=""):
-    weight = state_dict.get("conv_in.weight")
+    weight = state_dict.get("resizer.conv_in.weight", state_dict.get("conv_in.weight"))
     if weight is None:
-        label = f" '{model_name}'" if model_name else ""
-        raise ValueError(
-            f"SelfLift: selected latent upscaler{label} is not compatible with MiniMax H3 "
-            "(missing conv_in.weight). Select minimax_h3_latent_upscaler_3d_bf16.safetensors; "
-            "LTX spatial/temporal upscalers cannot be used for H3 two-stage sampling."
-        )
+        raise ValueError(f"SelfLift: not an H3 latent upscaler: {model_name}")
     dtype = weight.dtype
     if str(dtype).startswith("torch.float8_"):
         dtype = torch.bfloat16 if any(value.dtype == torch.bfloat16 for value in state_dict.values()) else torch.float16
@@ -370,30 +456,25 @@ def _normalize_checkpoint_dtype(state_dict, model_name=""):
             for name, value in state_dict.items()}
 
 
-def _load_model(model_name, device):
-    key = (model_name, str(device))
+def _load_model(model_name, device, expected_revision=None):
+    info = inspect_checkpoint(model_name)
+    revision = info["revision"]
+    if expected_revision and expected_revision != revision:
+        raise ValueError("放大模型在执行期间变化，请重新排队")
+    key = (model_name, str(device), revision)
     if key in _model_cache:
         return _model_cache[key]
 
-    path = _model_path(model_name)
-    if path is None:
-        raise FileNotFoundError(f"latent upscaler model not found: {model_name} (place it under ComfyUI/models/{_FOLDER}/)")
-
     import comfy.utils
-    sd = comfy.utils.load_torch_file(path)
-    if isinstance(sd, dict) and 'model' in sd:
-        sd = sd['model']
-    sd = _normalize_checkpoint_keys(sd)
+    path = _model_path(model_name)
+    sd = _normalize_checkpoint_keys(comfy.utils.load_torch_file(path, safe_load=True))
     sd = _normalize_checkpoint_dtype(sd, model_name)
-
-    cfg = _detect_arch(sd)
-    with torch.device("meta"):
-        model = LatentResizer3D(
-            in_channels=cfg["in_channels"], in_blocks=cfg["in_blocks"], out_blocks=cfg["out_blocks"],
-            channels=cfg["channels"], dropout=cfg["dropout"], attn=cfg["attn"],
-            temporal_every=cfg["temporal_every"], temporal_kernel=cfg["temporal_kernel"],
-        )
-    model.load_state_dict(sd, strict=True, assign=True)
+    kind, model = _build(sd)
+    if info != inspect_checkpoint(model_name) or kind != info["architecture"]:
+        raise ValueError("放大模型在加载期间变化，请重新排队")
+    logging.info("[AutoLift] H3 %s / %s / %s", kind, model_name, model.conv_in.weight.dtype)
+    for stale in [k for k in _model_cache if k[:2] == key[:2]]:
+        _model_cache.pop(stale)
     model = model.eval().requires_grad_(False)
     patcher = comfy.model_patcher.CoreModelPatcher(
         model, load_device=device,
@@ -410,7 +491,8 @@ def _inference_memory_required(model, z0_low, out_hw):
     return feature_elements * model.conv_in.weight.element_size() * 8
 
 
-def learned_latent_lift(z0_low, out_hw, model_name, device=None, temporal_split=None):
+def learned_latent_lift(z0_low, out_hw, model_name, device=None, temporal_split=None,
+                        sharpness=1, expected_revision=None):
     """2D/3D learned upsample of the low-res clean endpoint to the target latent size.
 
     z0_low: [B, 24, T, h, w] H3 video latent in VAE space. Returns [B, 24, T, H, W].
@@ -422,7 +504,7 @@ def learned_latent_lift(z0_low, out_hw, model_name, device=None, temporal_split=
     scale = (H / h + W / w) / 2.0
 
     log_memory("upscaler before_load", device)
-    patcher = _load_model(model_name, device)
+    patcher = _load_model(model_name, device, expected_revision)
     model = patcher.model
     memory_required = _inference_memory_required(model, z0_low, (H, W))
     length = z0_low.shape[2]
@@ -430,8 +512,9 @@ def learned_latent_lift(z0_low, out_hw, model_name, device=None, temporal_split=
     identity = (H, W) == (h, w)
     chunked = not identity and length > chunk
     windows = list(_temporal_windows(length, chunk, overlap)) if chunked else []
-    actual_window = max(end - start + 2 * overlap for _, _, start, end in windows) if chunked else length
     budget_window = model.temporal_window_budget(length)
+    padding = 0 if isinstance(model, LatentResizer2D) else 2 * overlap
+    actual_window = max((end - start + padding for _, _, start, end in windows), default=length)
     logging.debug("[TimelineDirector upscaler] model=%s dtype=%s input=%s target_hw=%s "
                  "spatial_lift=(%.4f, %.4f) scale_embedding=%.4f mode=%s "
                  "chunk=%d overlap=%d windows=%d max_input_window=%d budget_window=%d "
@@ -450,7 +533,9 @@ def learned_latent_lift(z0_low, out_hw, model_name, device=None, temporal_split=
     with torch.no_grad():
         x = (x - mean) / std
         split = int(temporal_split or 0)
-        if 0 < split < int(x.shape[2]):
+        if isinstance(model, LatentResizer2D):
+            out = model(x, (H, W), sharpness=sharpness, temporal_split=split)
+        elif 0 < split < int(x.shape[2]):
             # A continuation prefix and its newly generated suffix carry
             # different ownership. Lift the disposable prefix independently,
             # but let the retained suffix see the real low-resolution prefix as

@@ -2,7 +2,7 @@
 
 管理图片、视频和音频素材，按片段编排并生成长视频。
 
-基于 ComfyUI 的 MiniMax H3 Ref2VA 视频创作节点，当前正式版本为 **v0.1.2**。
+基于 ComfyUI 的 MiniMax H3 Ref2VA 视频创作节点，当前正式版本为 **v0.1.3**。
 
 ## 功能
 
@@ -10,6 +10,7 @@
 - 每段独立填写 H3 提示词，通过 `@` 插入本段参考素材。
 - 分段标签与时间轴视图，支持缩放滑块、秒／帧刻度尺、时长编辑和片段衔接。
 - 支持两阶段采样、AV Latent 续接、锁定原音和静音。
+- SelfLift 按权重结构自动识别 H3 2D / 3D Latent 放大模型，支持 2D 锐度档位。
 - 支持逐段缓存、恢复、重跑，以及项目 ZIP 导入导出。
 - 输出图像、音频与帧率，连接 ComfyUI 官方节点保存成片。
 
@@ -78,6 +79,8 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 高级设置的全部选项、默认值、作用范围、外接节点优先级和使用示例，见 [高级设置说明](ADVANCED_SETTINGS.md)。
 
 ### 采样与输出
+
+在「高级设置 → SelfLift → Latent 放大模型」中选择标有 `[2D]` 或 `[3D]` 的模型即可切换，不用改接线或额外安装放大节点。权重另放在 ComfyUI 的 `models/latent_upscale_models/`。支持档位的 2D 模型会显示「2D 锐度」（1–6，默认 1）；切到 3D 后该设置不生效。可使用 [H3 2D Conv v1 权重](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/tree/main/minimax_h3_latent_upscaler_2d_conv_v1)。这一步只放大视频 Latent，不替代解码后的像素超分。
 
 SelfLift 使用 Euler；关闭 SelfLift 后可选择其他原生采样器。外接 `SAMPLER` 或 `SIGMAS` 时，对应控制由外部节点接管。
 

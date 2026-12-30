@@ -79,6 +79,17 @@ def _import_archive(payload):
         project['id']=uuid.uuid4().hex
     return normalize(project)
 
+def upscaler_catalog(names):
+    from ..vendor.av_runtime.selflift_runtime.h3_upscaler import inspect_checkpoint
+    result={}
+    for name in names:
+        try:
+            info=inspect_checkpoint(name)
+            result[name]={k:info[k] for k in ('architecture','sharpness')}
+        except (ValueError,OSError):
+            result[name]={'architecture':'不兼容','sharpness':False}
+    return result
+
 def register_routes():
     global _registered
     if _registered:return
@@ -141,8 +152,10 @@ def register_routes():
 
     @routes.get(PREFIX+'/models')
     async def models(request):
+        names=folder_paths.get_filename_list('latent_upscale_models')
         return web.json_response({
-            'latent_upscalers':folder_paths.get_filename_list('latent_upscale_models'),
+            'latent_upscalers':names,
+            'upscaler_info':await asyncio.to_thread(upscaler_catalog,names),
             'samplers':list(comfy.samplers.SAMPLER_NAMES),
             'schedulers':list(comfy.samplers.SCHEDULER_NAMES),
         })

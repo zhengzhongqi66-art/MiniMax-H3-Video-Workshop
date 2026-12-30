@@ -3,7 +3,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';import {r
 import {Window} from 'happy-dom';import {createEditor} from '../../web/workbench/editor.js';
 const base=JSON.parse(readFileSync(new URL('../fixtures/workbench-editor.api.json',import.meta.url),'utf8'));
 function project(){const p=JSON.parse(base['12'].inputs.project_data);p.id='cpu-ui';p.assets=[{id:'a',kind:'image',name:'原图甲.png',file:'a.png'},{id:'b',kind:'image',name:'原图乙.png',file:'b.png'},{id:'voice',kind:'audio',name:'原声.mp3',file:'voice.mp3',duration:52,has_audio:true}];p.segments[0].prompt='<Picture 1> 是人，<Picture 2> 是商品。';p.segments[0].assignments=[{asset_id:'a'},{asset_id:'b'}];return p;}
-async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{}){
+async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{},catalog={}){
  const win=new Window({url:'http://cpu.invalid',settings:{disableJavaScriptFileLoading:true}});
  globalThis.window=win;globalThis.document=win.document;globalThis.FormData=win.FormData;
  globalThis.requestAnimationFrame=win.requestAnimationFrame.bind(win);globalThis.cancelAnimationFrame=win.cancelAnimationFrame.bind(win);
@@ -13,7 +13,7 @@ async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{}
  const calls=[];let saved=null,queued=0;
  const editor=createEditor({root,initial,persist:p=>saved=structuredClone(p),queue:async()=>queued++,resize:()=>{},connected,
   viewURL:file=>'/media/'+file,request:async(path,opts)=>{
-   calls.push({path,opts});if(path==='/models')return {latent_upscalers:[],samplers:['euler','heun','dpmpp_2m_sde'],schedulers:['simple','beta','karras','bong_tangent']};
+   calls.push({path,opts});if(path==='/models')return {latent_upscalers:Object.keys(catalog),upscaler_info:catalog,samplers:['euler','heun','dpmpp_2m_sde'],schedulers:['simple','beta','karras','bong_tangent']};
    if(path==='/upload'){const f=opts.body.get('file');return {id:'upload-'+calls.length,name:f.name,file:f.name,kind:f.name.endsWith('.wav')?'audio':'image'};}
    if(path==='/preflight')return {frames:192,affected:[]};return {};
   }});
@@ -524,5 +524,43 @@ test('per-segment previews retain separate expansion and arrive before video com
   assert.equal(h.root.querySelector('[data-optimized-text]').textContent,'Second result');
   h.editor.setProject({...h.editor.getProject(),id:'new-project'});assert.equal(h.root.querySelector('[data-optimized-result]'),null);
   assert.equal(h.queued,0);assert.equal(h.calls.filter(x=>/optimi/.test(x.path)).length,0);
+ }finally{await h.close();}
+});
+
+test('AutoLift uses model metadata, not names, and only shows tiers on supported 2D',async()=>{
+ const p=project();p.settings.selflift=true;p.settings.upscaler='says-3d';
+ const catalog={'says-3d':{architecture:'2D',sharpness:true},'says-2d':{architecture:'3D',sharpness:false},bad:{architecture:'不兼容'}};
+ const h=await harness(p,()=>false,()=>{},catalog);
+ const tier='[data-field="settings.upscaler_sharpness"]',model='[data-field="settings.upscaler"]';
+ try{
+  assert.equal(h.root.querySelector(tier).value,'1');
+  assert.match(h.root.querySelector('[data-autolift]').textContent,/已识别 2D/);
+  assert.equal(h.root.querySelector(model+' option[value="bad"]').disabled,true);
+  h.change(tier,'6');assert.equal(h.editor.getProject().settings.upscaler_sharpness,6);
+  h.change(model,'says-2d');assert.equal(h.root.querySelector(tier).disabled,true);
+  assert.match(h.root.querySelector('[data-autolift]').textContent,/已识别 3D/);
+  h.change(model,'says-3d');assert.equal(h.root.querySelector(tier).value,'6');
+ }finally{await h.close();}
+});
+
+test('2D tier follows the effective lift path and survives old projects and external SelfLift',async()=>{
+ const p=project();Object.assign(p.settings,{selflift:true,upscaler:'two',rho:0,w_min:.5});
+ delete p.settings.upscaler_sharpness;
+ const catalog={two:{architecture:'2D',sharpness:true},legacy:{architecture:'2D',sharpness:false}};
+ let external=false;
+ const h=await harness(p,name=>external&&name==='selflift',()=>{},catalog);
+ const field=k=>'[data-field="settings.'+k+'"]',tier=()=>h.root.querySelector(field('upscaler_sharpness'));
+ try{
+  assert.equal(h.editor.getProject().settings.upscaler_sharpness,1);
+  h.change(field('upscaler_sharpness'),'4');
+  h.change(field('upscaler'),'legacy');assert.equal(tier().disabled,true);
+  h.change(field('upscaler'),'two');assert.equal(tier().value,'4');
+  h.change(field('rho'),'1');h.change(field('w_min'),'1');
+  assert.equal(tier().disabled,true);
+  assert.match(h.root.querySelector('[data-autolift]').textContent,/跳过/);
+  const saved=h.editor.getProject();external=true;h.editor.setProject(saved);
+  assert.equal(h.root.querySelector(field('upscaler')).disabled,true);
+  assert.equal(tier().disabled,false);assert.equal(tier().value,'4');
+  assert.match(h.root.querySelector('[data-autolift]').textContent,/外接 SelfLift/);
  }finally{await h.close();}
 });

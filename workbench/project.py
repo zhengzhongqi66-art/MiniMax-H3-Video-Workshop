@@ -14,7 +14,7 @@ DEFAULTS = {
     "width":928,"height":1664,"ref_image_size":"max","steps":12,"scheduler":"beta",
     "sampler":"euler","denoise":1.0,"cfg":1.0,"seed":"344772461596414",
     "seed_mode":"random","new_run":"initial","selflift":True,"low_steps":6,
-    "lowres_scale":0.6,"upscaler":"h3_upscaler_lms_v0.1.safetensors","rho":0.0,
+    "lowres_scale":0.6,"upscaler_sharpness":1,"upscaler":"h3_upscaler_lms_v0.1.safetensors","rho":0.0,
     "w_min":0.5,"w_max":1.0,"highres_tiling":False,"unload_upscaler":True,
     "output_mode":"frames","cache":True,"cache_codec":"raw",
     "clear_vram_between_segments":False,"clear_vram_before_decode":False,
@@ -57,6 +57,9 @@ def normalize(raw):
         if int(v)!=v or int(v)%32:raise ValueError(f"{axis} 必须是 32 的整数倍")
         st[axis]=int(v)
     for key in ['steps','low_steps']:st[key]=int(finite_number(st[key],key,1,200))
+    tier=finite_number(st['upscaler_sharpness'],'2D 锐度',1,6)
+    if isinstance(st['upscaler_sharpness'],bool) or int(tier)!=tier:raise ValueError('2D 锐度必须为 1–6 的整数')
+    st['upscaler_sharpness']=int(tier)
     st['cfg']=finite_number(st['cfg'],'CFG',0,30)
     st['denoise']=finite_number(st['denoise'],'降噪',.01,1)
     st['lowres_scale']=finite_number(st['lowres_scale'],'低清比例',.25,1)

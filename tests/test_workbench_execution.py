@@ -279,6 +279,28 @@ class ExecutorTests(unittest.TestCase):
                 self.assertEqual(nodes[target]['inputs'][target_slot]['link'],number)
             self.assertEqual(nodes[13]['type'],'CreateVideo');self.assertEqual(nodes[14]['type'],'SaveVideo')
 
+    def test_autolift_tier_changes_only_invalidate_2d_cache(self):
+        self.p['settings'].update(selflift=True,upscaler='tiny.safetensors')
+        info={'architecture':'2D','sharpness':True,'revision':'one'}
+        with patch.object(ex.folder_paths,'get_filename_list',return_value=['tiny.safetensors']), \
+             patch.object(ex.h3_upscaler,'inspect_checkpoint',return_value=info), \
+             patch.object(ex.SelfLiftH3Sampler,'sample',side_effect=lambda *a,**k:(a[4],)) as lift:
+            first=self.report(self.run_project())
+            self.assertEqual(first['effective']['upscaler_architecture'],'2D')
+            self.assertEqual(first['recomputed'],[1,2,3])
+            self.assertEqual(self.report(self.run_project())['cache_hits'],[1,2,3])
+            self.p['settings']['upscaler_sharpness']=5
+            self.assertEqual(self.report(self.run_project())['recomputed'],[1,2,3])
+            self.assertEqual(lift.call_args.kwargs['sharpness'],5)
+            info.update(architecture='3D',sharpness=False,revision='two')
+            result=self.report(self.run_project())
+            self.assertEqual(result['recomputed'],[1,2,3])
+            self.assertNotIn('upscaler_sharpness',result['effective'])
+            self.p['settings']['upscaler_sharpness']=2
+            self.assertEqual(self.report(self.run_project())['cache_hits'],[1,2,3])
+            info.update(revision='three')
+            self.assertEqual(self.report(self.run_project())['recomputed'],[1,2,3])
+
     def test_mask_and_tiling_error_occurs_before_sampler(self):
         self.p['audio']={'mode':'mute'};self.p['settings'].update(selflift=True,highres_tiling=True)
         with self.assertRaisesRegex(ValueError,'遮罩'):self.run_project()

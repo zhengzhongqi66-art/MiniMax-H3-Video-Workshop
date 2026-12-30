@@ -243,6 +243,14 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
     if sigmas.numel()<2 or not torch.isfinite(sigmas).all() or (sigmas<0).any() or (sigmas[1:]>sigmas[:-1]).any():
         raise ValueError('SIGMAS 必须是非负、有限且不递增的一维噪声表')
     st,hires=_selflift_settings(base,pack,sigmas.numel()-1)
+    # Validate the effective model (including external SelfLift overrides) before
+    # running T8, encoding references or doing the low-resolution pass.
+    lift_info={}
+    if st['selflift'] and st['upscaler']=='none' and st['rho']==0:
+        raise ValueError("SelfLift：rho=0 时请选择 H3 2D 或 3D 放大模型")
+    if st['selflift'] and st['upscaler']!='none' and not (st['rho']==1 and st['w_min']==1):
+        lift_info=h3_upscaler.inspect_checkpoint(st['upscaler'])
+        progress(node_id,f"SelfLift · {lift_info['architecture']} · {st['upscaler']}")
     directory=root_dir(project['id'])
     cache=SegmentCache(directory/'cache' if base['cache'] else directory/'temporary'/uuid.uuid4().hex)
     try:run=json.loads((directory/'run.json').read_text(encoding='utf-8'))
@@ -292,6 +300,11 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
     original=None
     if project['audio']['mode']=='original':original=media.original_audio(master_plan)
     effective={k:st[k] for k in ['width','height','ref_image_size','selflift','low_steps','lowres_scale','upscaler','rho','w_min','w_max','highres_tiling','cfg','cache_codec']}
+    if lift_info:
+        effective['upscaler_architecture']=lift_info['architecture']
+        effective['upscaler_revision']=lift_info['revision']
+        if lift_info['sharpness']:
+            effective['upscaler_sharpness']=st['upscaler_sharpness']
     storage_codec='ffv1' if base['output_mode']=='video' else st['cache_codec']
     effective['cache_codec']=storage_codec
     fn=getattr(sampler,'sampler_function',None)
@@ -349,7 +362,8 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
                 sampled=SelfLiftH3Sampler().sample(sampling_model,positive,positive,vae,target,sampler,sigmas,
                         seed,st['cfg'],int(st['low_steps']),float(st['lowres_scale']),float(st['rho']),
                         float(st['w_min']),float(st['w_max']),st['upscaler'],model_hires=hires_model,
-                        highres_tiling=st['highres_tiling'])[0]
+                        highres_tiling=st['highres_tiling'],sharpness=effective.get('upscaler_sharpness',1),
+                        upscaler_revision=lift_info.get('revision'))[0]
                 if st['unload_upscaler']:_release_upscaler()
             else:
                 guider=unpack(BasicGuider.execute(sampling_model,positive))[0] if st['cfg']==1 else unpack(CFGGuider.execute(sampling_model,positive,positive,st['cfg']))[0]

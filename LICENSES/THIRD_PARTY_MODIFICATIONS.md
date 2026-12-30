@@ -23,3 +23,9 @@ The editor also draws on the interface behavior of
 AIMixer/ComfyUI_MiniMaxH3_Director at
 commit e3cdb7508244c2e41cce6467fee34a732c3eddb1 (Apache-2.0).
 Source attribution and original license texts are retained in LICENSES/.
+
+The 2D H3 latent resizer adapts the inference network and temporal windows
+from LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler, commit
+f34cadb19f10fee7e36091b690cac39b4eb40573 (MIT, see LBH-123-AI-MIT.txt).
+The integration adds checkpoint detection, continuation-aware splitting
+and ComfyUI model management. No model weights are distributed.

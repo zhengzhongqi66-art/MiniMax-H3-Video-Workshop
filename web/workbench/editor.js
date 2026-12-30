@@ -16,14 +16,14 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  const defaults=clone(initial);
  function viewProject(value){
    if(!Array.isArray(value.segments)||!value.segments.length)throw Error('项目没有有效片段');
-   const restored={...clone(value),schema_version:2,...(value.schema_version===1?{migrated_from:1}:{}),assets:clone(value.assets||[]),settings:{prompt_optimization:false,...defaults.settings,...value.settings},
+   const restored={...clone(value),schema_version:2,...(value.schema_version===1?{migrated_from:1}:{}),assets:clone(value.assets||[]),settings:{prompt_optimization:false,upscaler_sharpness:1,...defaults.settings,...value.settings},
            audio:{mode:'generate',master:'',source_in:0,...value.audio},
            segments:value.segments.map((s,i)=>({sound:'generate',prompt:'',context:i?22:0,custom_order:!!s.assignments?.length,assignments:[],...clone(s)}))};
    restored.segments.forEach(s=>migrateLegacyMentions(restored,s));return restored;
  }
  let project=viewProject(initial),selected=project.ui?.selected||0,unit=project.ui?.unit||'seconds',view=project.ui?.view||'tabs';
  let zoom=timelineZoom(project.ui?.timeline_zoom);
- let status='草稿',error=false,upscalers=[],samplers=[],schedulers=[],lastReport=null;let detailsOpen=false;
+ let status='草稿',error=false,upscalers=[],upscalerInfo={},samplers=[],schedulers=[],lastReport=null;let detailsOpen=false;
  const optimizedPrompts=new Map(),optimizedOpen=new Set();
  let saveTimer=null,disposed=false,dragCleanup=null,mentions=null,promptEditor=null;
  const asset=id=>project.assets.find(a=>a.id===id),seg=()=>project.segments[selected];
@@ -65,6 +65,26 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  const option=(value,text,active,disabled=false)=>`<option value="${escape(value)}" ${String(value)===String(active)?'selected':''} ${disabled?'disabled':''}>${escape(text)}</option>`;
  function setting(name,text,type='number',extra=''){
    return `<label>${text}${input('settings.'+name,st()[name],type,extra)}</label>`;
+ }
+ function liftControls(current,external){
+   const name=current.upscaler,info=upscalerInfo[name];
+   const items=[...new Set([name,...upscalers])].map(x=>{
+     const arch=upscalerInfo[x]?.architecture;
+     return option(x,arch?'['+arch+'] '+x:x,name,arch==='不兼容');
+   }).join('');
+   let hint=external?'以外接 SelfLift 权重为准。仅支持锐度的 2D 模型使用档位，3D 忽略。':
+      name==='none'?'未使用学习型放大模型。':!info?'按模型权重自动识别 2D / 3D。':
+      info.architecture==='不兼容'?'该文件不兼容，请选择 H3 Latent 放大模型。':
+      info.architecture==='3D'?'已识别 3D · 沿用原工坊放大方式。':
+      info.sharpness?'已识别 2D · 1 最贴近原图，6 最锐。':'已识别 2D · 此权重不支持锐度调节。';
+   const skip=!external&&current.selflift&&current.rho===1&&current.w_min===1;
+   if(skip)hint='当前锚点参数跳过 Latent 放大模型，2D 锐度不生效。';
+   const last=lastReport?.effective;
+   if(last?.upscaler_architecture)hint+=' 上次执行：'+last.upscaler_architecture+(last.upscaler_sharpness?'，锐度 '+last.upscaler_sharpness:'')+'。';
+   const tiers=[1,2,3,4,5,6].map(x=>option(x,x,current.upscaler_sharpness)).join('');
+   const showTier=external||(!skip&&info?.sharpness);
+   const sharp='<label '+(showTier?'':'style="display:none"')+'>2D 锐度<select data-field="settings.upscaler_sharpness" '+(!showTier||(!external&&!current.selflift)?'disabled':'')+'>'+tiers+'</select></label>';
+   return '<label class="wide">Latent 放大模型<select data-field="settings.upscaler" '+(external?'disabled':'')+'>'+items+'</select></label>'+sharp+'<span class="hint wide" data-autolift>'+escape(hint)+'</span>';
  }
  function check(name,text){return `<label class="check"><input type="checkbox" data-field="settings.${name}" ${st()[name]?'checked':''}>${text}</label>`;}
  function materialDetails(segment,current){
@@ -126,10 +146,10 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
     <div class="row spread"><label>接上段 <select data-field="segment.context" ${!selected||groups?'disabled':''}>${[0,5,22,39,56].map(v=>`<option value="${v}" ${s.context===v?'selected':''} ${selected&&v>project.segments[selected-1].frames?'disabled':''}>${v?v+' 帧':'不续接'}</option>`).join('')}</select></label><span class="muted">${!selected?'首段从这里开始':'使用上段实际可见的尾部衔接'}</span></div>
     <details data-advanced ${detailsOpen?'open':''}><summary>高级设置</summary>
       <details data-assignment-details><summary>本段素材区间与用途</summary>${materialDetails(s,current)}</details>
-      ${lift||externalSigmas||connected('sampler')?'<div class="hint">已连接的外部参数优先；下方停用的字段保留本地回退设置。'+(lastReport?'上次执行：'+escape(lastReport.sigmas.length-1)+' 步，低清 '+escape(lastReport.effective.low_steps)+' 步，比例 '+escape(lastReport.effective.lowres_scale)+'。':'首次执行后显示实际生效参数。')+'</div>':''}
+      ${lift||externalSigmas||connected('sampler')?'<div class="hint">已连接的外部参数优先；下方停用的字段保留本地回退设置。'+(lastReport?'上次执行：'+escape(lastReport.sigmas.length-1)+' 步，低清 '+escape(lastReport.effective.low_steps)+' 步，比例 '+escape(lastReport.effective.lowres_scale)+'。':'首次执行后显示实际生效参数。')+'</div>':'<div hidden></div>'}
       <details open><summary>尺寸、参考与输出</summary><div class="settings-grid">${setting('width','输出宽度','number','step="32" min="64" max="4096"')}${setting('height','输出高度','number','step="32" min="64" max="4096"')}<label>输出模式<select data-field="settings.output_mode">${option('frames','图像＋音频 → 创建视频 → 保存视频',current.output_mode)}${option('video','低内存 VIDEO → 保存视频',current.output_mode)}</select></label><span class="hint wide">24fps；标准收尾连接 images、audio、fps 到“创建视频”，再接“保存视频”。完整帧会占用内存；低内存模式使用 VIDEO 出口。宽高按32对齐。</span></div></details>
       <details open><summary>采样与种子</summary><div class="settings-grid">${setting('steps','总步数','number',externalSigmas?'disabled':'min="1" max="200"')}<label>调度器<select data-field="settings.scheduler" ${externalSigmas?'disabled':''}>${[...new Set([...schedulers,current.scheduler])].map(x=>option(x,x,current.scheduler)).join('')}</select></label><label>采样器<select data-field="settings.sampler" ${connected('sampler')||lift?'disabled':''}>${[...new Set([...samplers,current.sampler])].map(x=>option(x,x,current.sampler,current.selflift&&!lift&&x!=='euler')).join('')}</select></label><label>CFG<input value="1" disabled></label><label>种子策略<select data-field="settings.seed_mode">${option('random','新全片任务随机一次',current.seed_mode)}${option('fixed','固定种子',current.seed_mode)}</select></label>${setting('seed','已保存种子','text',current.seed_mode==='fixed'?'inputmode="numeric"':'disabled')}<span class="hint wide">重跑复用已保存种子。${externalSigmas?'步数与调度由外接 SIGMAS 接管。':'使用内置噪声表。'}${connected('sampler')?'采样器由外接 SAMPLER 接管。':lift?'采样器需与外接 SelfLift 配置兼容。':current.selflift?'SelfLift 仅支持 Euler；关闭后可选择其他采样器。':'采样器与调度器列表来自当前 ComfyUI。'}模型、LoRA、注意力及 SigmaShift 由上游 model 提供。</span></div></details>
-      <details open><summary>SelfLift</summary><div class="settings-grid">${check('selflift','启用两阶段采样')}${setting('low_steps','低清步数','number',lift?'disabled':'min="1"')}${setting('lowres_scale','低清尺寸比例','number',lift?'disabled':'min=".25" max="1" step=".05"')}<span class="hint wide">${current.low_steps<current.steps?"低清 "+current.low_steps+" 步＋高清 "+(current.steps-current.low_steps)+" 步＝总计 "+current.steps+" 步":"低清步数必须小于总步数"}</span><label class="wide">Latent 放大模型<select data-field="settings.upscaler" ${lift?'disabled':''}>${[...new Set([current.upscaler,...upscalers])].map(x=>option(x,x,current.upscaler)).join('')}</select></label>${setting('rho','锚点修正 rho','number',lift?'disabled':'min="0" max="1" step=".05"')}${setting('w_min','最小修正权重','number',!current.rho||lift?'disabled':'min="0" max="1" step=".05"')}${setting('w_max','最大修正权重','number',!current.rho||lift?'disabled':'min="0" max="1" step=".05"')}${check('unload_upscaler','放大后卸载放大器')}<label class="check"><input data-field="settings.highres_tiling" type="checkbox" ${current.highres_tiling?'checked':''} ${tilesDisabled?'disabled':''}>高清空间分块（实验）</label><span class="hint wide">${lift?'SelfLift 参数由外接配置包接管。':mask?'当前原音、静音或续接需要遮罩，不支持同时开启高清空间分块。':'SelfLift 使用已验证 Euler 路径。'}</span></div></details>
+      <details open><summary>SelfLift</summary><div class="settings-grid">${check('selflift','启用两阶段采样')}${setting('low_steps','低清步数','number',lift?'disabled':'min="1"')}${setting('lowres_scale','低清尺寸比例','number',lift?'disabled':'min=".25" max="1" step=".05"')}<span class="hint wide">${current.low_steps<current.steps?"低清 "+current.low_steps+" 步＋高清 "+(current.steps-current.low_steps)+" 步＝总计 "+current.steps+" 步":"低清步数必须小于总步数"}</span>${liftControls(current,lift)}${setting('rho','锚点修正 rho','number',lift?'disabled':'min="0" max="1" step=".05"')}${setting('w_min','最小修正权重','number',!current.rho||lift?'disabled':'min="0" max="1" step=".05"')}${setting('w_max','最大修正权重','number',!current.rho||lift?'disabled':'min="0" max="1" step=".05"')}${check('unload_upscaler','放大后卸载放大器')}<label class="check"><input data-field="settings.highres_tiling" type="checkbox" ${current.highres_tiling?'checked':''} ${tilesDisabled?'disabled':''}>高清空间分块（实验）</label><span class="hint wide">${lift?'SelfLift 参数由外接配置包接管。':mask?'当前原音、静音或续接需要遮罩，不支持同时开启高清空间分块。':'SelfLift 使用已验证 Euler 路径。'}</span></div></details>
       <details><summary>缓存与内存</summary><div class="settings-grid">${check('cache','保存可恢复的分段状态')}<label>帧缓存<select data-field="settings.cache_codec">${option('raw','raw（保留原始帧缓存）',current.cache_codec)}${option('ffv1','FFV1（无损压缩帧缓存）',current.cache_codec)}</select></label>${check('clear_vram_between_segments','段间清理可释放显存')}${check('clear_vram_before_decode','解码前清理可释放显存')}<div class="row wide"><button data-action="cache-info">查看缓存占用</button><button data-action="cache-clear">清理本项目缓存</button></div><span class="hint wide">修改前段会使依赖段失效；重跑先恢复所需前置状态。完整成片只包含同一有效计划的片段。画面缓存按所选格式保存一份；低内存视频输出使用 FFV1。</span></div></details>
     </details>
     <div class="footer row spread"><span class="status ${error?'error':''}" data-status aria-live="polite">${escape(status)}</span><label>范围 <select data-field="settings.run_scope">${option('all','全部片段',current.run_scope)}${option('current','重跑当前片段',current.run_scope)}</select></label><button class="primary" data-action="generate">生成</button></div>
@@ -170,7 +190,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
        const other=key==='reference_width'?'reference_height':'reference_width';
        if(target[key]===0)target[other]=0;else if(!target[other])target[other]=current[other==='reference_width'?'width':'height'];
      }
-     if(key==='context')target[key]=Number(el.value);
+     if(key==='context'||key==='upscaler_sharpness')target[key]=Number(el.value);
      if(el.dataset.field==='audio.mode'&&el.value==='generate')s.sound='generate';
      if(key==='selflift'&&el.checked)current.sampler='euler';
      if(path[0]==='settings'&&['width','height'].includes(key))project.ui={...project.ui,ratio:'custom',mp:null};
@@ -244,7 +264,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  const mentionItems=()=>referenceSlots(project,seg()).map(slot=>{const a=asset(slot.asset_id);return {...slot,label:localLabel(a),url:viewURL(a.file)};});
  promptEditor=attachPrompt({root,items:mentionItems,changed:storePrompt});
  mentions=attachMentions({root,items:mentionItems,prompt:promptEditor});
- request('/models').then(x=>{if(disposed)return;upscalers=x.latent_upscalers||[];samplers=x.samplers||[];schedulers=x.schedulers||[];render();}).catch(e=>{if(!disposed)message(e.message,true);});
+ request('/models').then(x=>{if(disposed)return;upscalers=x.latent_upscalers||[];upscalerInfo=x.upscaler_info||{};samplers=x.samplers||[];schedulers=x.schedulers||[];render();}).catch(e=>{if(!disposed)message(e.message,true);});
  const timelineObserver=typeof window.ResizeObserver==='function'?new window.ResizeObserver(()=>{if(!disposed)drawTimeline();}):null;
  timelineObserver?.observe(root);
  render();save();flush();

@@ -8,3 +8,9 @@ TWO_STAGE_RUNTIME_NOTICE.md in that directory.
 Model weights and private user projects are not included.
 The example_workflows directory includes the provided demonstration
 media and generated result.
+
+H3 2D latent resizer: derived from LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler
+(nodes/minimax_h3_latent_upscaler_2d.py, f34cadb19f10fee7e36091b690cac39b4eb40573).
+Copyright (c) 2026 LBH-123-AI. MIT license: LICENSES/LBH-123-AI-MIT.txt.
+Adapted the 2D Conv v1 inference layers, embedding and temporal windows for
+SelfLift. No upstream node registration, model weights or pickle loaders.
