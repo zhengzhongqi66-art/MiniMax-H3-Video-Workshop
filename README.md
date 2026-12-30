@@ -1,8 +1,10 @@
 # MiniMax H3 视频工坊
 
+**RunningHub 专用版** · 本仓库的 `main` 供 RH 同步。本地 ComfyUI 请使用[标准版仓库](https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop-Standard)。
+
 管理图片、视频和音频素材，按片段编排并生成长视频。
 
-基于 ComfyUI 的 MiniMax H3 Ref2VA 视频创作节点，当前正式版本为 **v0.1.3**。
+基于 ComfyUI 的 MiniMax H3 Ref2VA 视频创作节点，RunningHub 适配版 **v0.1.3+RH**。
 
 ## 功能
 
@@ -10,25 +12,24 @@
 - 每段独立填写 H3 提示词，通过 `@` 插入本段参考素材。
 - 分段标签与时间轴视图，支持缩放滑块、秒／帧刻度尺、时长编辑和片段衔接。
 - 支持两阶段采样、AV Latent 续接、锁定原音和静音。
-- SelfLift 按权重结构自动识别 H3 2D / 3D Latent 放大模型，支持 2D 锐度档位。
-- 支持逐段缓存、恢复、重跑，以及项目 ZIP 导入导出。
+- SelfLift 按权重结构识别 H3 2D 和 3D Latent 放大模型，支持调节 2D 锐度。
+- 支持逐段缓存、恢复、重跑和单段音画导出。RH 版导入和导出项目 JSON，素材另行上传。
 - 输出图像、音频与帧率，连接 ComfyUI 官方节点保存成片。
 
-## 安装
+## RunningHub 部署
 
-需要 ComfyUI 0.45.0 或更新版本，以及可运行 MiniMax H3 的模型和环境。
+从本仓库的 `main` 同步，插件目录名保持为 `MiniMax-H3-Video-Workshop`。节点显示名为「MiniMax H3 视频工坊」，注册 ID 为 `H3DirectorWorkbench`。本版素材库标题旁显示 `v0.1.3+RH`。模型权重由运行环境提供，不包含在仓库内。
 
-在 `ComfyUI/custom_nodes` 目录打开终端并执行：
+## 本地标准版迁移
+
+本地用户如果是从旧地址克隆的标准版，**请先切换更新地址**。在插件的 Git 目录中确认工作区干净、当前分支为 `main`，且尚未拉取 RH 版，再执行：
 
 ```bash
-git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git ComfyUI-H3-Director-Workbench
+git remote set-url origin https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop-Standard.git
+git pull --ff-only origin main
 ```
 
-也可以下载仓库 ZIP，解压后将文件夹命名为 `ComfyUI-H3-Director-Workbench`，放入 `ComfyUI/custom_nodes/`。
-
-安装或更新后重启 ComfyUI，并刷新浏览器页面。已有安装时更新原目录，避免安装重复副本。
-
-依赖使用 ComfyUI 现有环境。仓库不包含模型、VAE、CLIP、LoRA 和放大器权重；示例目录提供对应的参考素材与生成结果。
+如果已经拉取 RH 版、使用 ZIP 安装或有本地改动，请先备份工作流与自定义文件，再按[标准版安装说明](https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop-Standard#安装)单独安装。两个版本注册相同的 `H3DirectorWorkbench` 节点，不要在同一套 ComfyUI 中同时启用。
 
 ## 开始使用
 
@@ -52,21 +53,9 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 
 ### 可选提示词优化
 
-默认关闭，旧工作流继续使用原提示词。安装独立的 [T8 H3 Prompt Enhancer](https://github.com/T8mars/comfyui-minimax-h3-prompt-enhancer-T8)，将完整 **MiniMax H3 提示词增强器**的 `enhanced_prompt`（增强提示词）输出连接到工坊的 `prompt_optimizer`。直接在完整 T8 内设置渠道、模型和推理参数，无需再接共享配置节点；再开启现有的“提示词优化”开关。
+默认关闭，使用各段原文。需要优化时，请确认平台提供 [T8 H3 Prompt Enhancer](https://github.com/T8mars/comfyui-minimax-h3-prompt-enhancer-T8)，将完整增强器的 `enhanced_prompt` 直接连接到工坊的 `prompt_optimizer`，取消该增强器的忽略状态。在增强器上直接设置模型、渠道和参数，然后打开工坊的「提示词优化」。
 
-这条连接关联完整 T8 节点的设置。工坊在提交队列时适配依赖，逐段将原文和对应参考图片／视频传给原版 T8 的完整执行入口，接回 `enhanced_prompt`；不会先执行 T8 编辑框中的另一份草稿，也不构成画布回路。参考素材按本段实际 Picture / Video 编号排序，包括已分配但未在原文点名的图片。素材上传云端与否由 T8 所选渠道决定；本地 GGUF 使用视觉模型和对应 mmproj。T8 没有原始音频参考输入，工坊不会把音频伪装成视觉参考；其语音参考等高级配置仍由 T8 原生入口处理。
-
-接入工坊后，**生成类型、目标时长、原文与本段参考素材由工坊逐段接管**：无视觉参考用 T2VA，有图片／视频参考用 Ref2VA；同一工作流可混用两类片段，不必手动切换 T8 或更换 H3 模型。改写、主体定义、语言、模板和高级创作配置全部由原版 T8 决定，工坊不附加提示词规则、不补写内容、不做语义或镜头格式校验。工坊仅检查返回文本非空及传输长度。时长按本段帧数／24 传递。原版 T8 普通增强只处理整数秒，因此小数秒向上取整作为编写预算，并在其参考上下文中附上实际帧数和精确秒数事实；不添加内容规则。若用户主动选择原版 Relay 输出，则使用其精确秒数入口。H3 实际帧数与续接参数保持原值。T8 面板仍保留这些原生控件，独立运行 T8 时照常生效，工坊调度时以各段数据为准。
-
-仍在原编辑框写原文、使用现有生成按钮或原生队列。原稿保留；对应段落可以展开“查看优化提示词”，默认折叠，查看不触发再次优化。每次运行都重新优化本次需要的片段，不复用历史优化文字。返回结果沿用 T8 自身的处理与重试行为；视频片段缓存仍按实际生成参数判断。旧版仅接 T8 LLM Provider Config 的工作流仍兼容，但完整节点的创作配置需改用上述接法。
-
-关闭时保留画布接线，将仅服务于关闭优化的工坊的 T8 节点设为忽略，并移除本次队列中的优化依赖；不开启或加载优化模型。开启后恢复原状态，共用节点的其他消费者不受影响。
-
-执行顺序固定为：**逐段优化本次所需文本 → 全部完成后释放优化模型 → 再开始 H3 编码与采样**。本地模型只在优化阶段复用驻留，阶段结束调用 T8 原生运行时卸载接口；失败或取消也清理，释放失败则停止生成。T8 节点文件、画布参数和其他用途不被修改。云端服务的模型生命周期由服务端管理；共享 Strata 服务未提供工坊可控制的卸载接口，本旁路不支持该渠道。
-
-已针对原版 T8 **1.43.0** 核对接口，不包含或修改 T8 源码、权重和凭据。完整 T8 自带模板和图片会占用上下文，本地运行前检查其上下文与输出预算；保留原版的不足提示，不自动提高参数或丢弃图片。升级 T8 后若接口不兼容，可关闭优化继续原生成流程。
-
-接线示例：[H3-Workbench-(示例工作流)](<example_workflows/H3-Workbench-(示例工作流).json>)。示例保留完整 T8 接线及本地 GGUF 设置，工坊中的提示词优化开关默认关闭。开启前在 T8 节点选择本机模型及对应视觉投影器；使用云端时，在同一节点切换 API 模式并填写自己的渠道配置。
+RH 版从工作流中读取增强器配置，不改写提交队列，也不自动切换画布节点的忽略状态。工坊按片段传入原文、时长及参考图像或视频。使用云端服务时，请确认该渠道允许处理相应素材。
 
 ### 片段衔接
 
@@ -76,11 +65,15 @@ git clone https://github.com/zhengzhongqi66-art/MiniMax-H3-Video-Workshop.git Co
 
 图片和视频默认保留源比例与内容，按 H3 的尺寸要求处理。高级设置可指定参考画布、源区间、视频用途和画面适配；降低参考分辨率可减少编码负担，也可能损失细节。
 
-高级设置的全部选项、默认值、作用范围、外接节点优先级和使用示例，见 [高级设置说明](ADVANCED_SETTINGS.md)。
+### RH 版 SelfLift 放大
+
+[高级设置说明](ADVANCED_SETTINGS.md)
+
+在“高级设置 → SelfLift → Latent 放大模型”选择平台已提供的 H3 权重。2D Conv v1 支持 1–6 档锐度，默认 1，数值越大越锐。切换到 3D 或不支持锐度的旧 2D 模型时，保留档位，但不应用。旧工作流无需重接节点。
+
+模型名单沿用原有的 ComfyUI `LatentUpscaleModelLoader`，读取 `latent_upscale_models` 分类。无需连接独立放大节点。可选模型包括平台提供的 `minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors`。能读取权重信息时，列表会标出 [2D]、[3D] 或 [不兼容]。如果平台尚未挂载权重或没有返回相关信息，列表保留原文件名，可以预选锐度，运行时再按实际权重确认。模型不会打包进工坊，放大结束后仍由 RH 版卸载放大器。
 
 ### 采样与输出
-
-在「高级设置 → SelfLift → Latent 放大模型」中选择标有 `[2D]` 或 `[3D]` 的模型即可切换，不用改接线或额外安装放大节点。权重另放在 ComfyUI 的 `models/latent_upscale_models/`。支持档位的 2D 模型会显示「2D 锐度」（1–6，默认 1）；切到 3D 后该设置不生效。可使用 [H3 2D Conv v1 权重](https://huggingface.co/LBH-123-AI/Minimax_h3_latent_Upscaler/tree/main/minimax_h3_latent_upscaler_2d_conv_v1)。这一步只放大视频 Latent，不替代解码后的像素超分。
 
 SelfLift 使用 Euler；关闭 SelfLift 后可选择其他原生采样器。外接 `SAMPLER` 或 `SIGMAS` 时，对应控制由外部节点接管。
 

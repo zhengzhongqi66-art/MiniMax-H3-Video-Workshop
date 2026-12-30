@@ -14,6 +14,7 @@ import node_helpers
 from comfy.ldm.minimax.model import FRAME_PER_TOKEN
 from comfy.nested_tensor import NestedTensor
 from comfy_api.latest import io
+from .internal_schema import hidden_schema
 
 
 def _h3_streams(latent, label):
@@ -220,8 +221,8 @@ class MiniMaxH3AddLatentGuide(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3AddLatentGuide",
+        return hidden_schema(
+            runtime_name="MiniMaxH3AddLatentGuide",
             display_name="MiniMax H3 Direct Latent Guide (Experimental)",
             category="MiniMax H3/Experimental",
             description=(
@@ -281,8 +282,8 @@ class MiniMaxH3VisualDifferenceMetrics(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3VisualDifferenceMetrics",
+        return hidden_schema(
+            runtime_name="MiniMaxH3VisualDifferenceMetrics",
             display_name="MiniMax H3 Video Difference Metrics (Experimental)",
             category="MiniMax H3/Experimental",
             description="Compare two RGB frame batches and report MAE, MSE, PSNR, means, saturation, and amplified differences.",

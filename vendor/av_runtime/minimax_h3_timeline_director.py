@@ -16,6 +16,7 @@ import asyncio
 import copy
 import hashlib
 import importlib
+import importlib.util
 import inspect
 import json
 import logging
@@ -39,6 +40,7 @@ import node_helpers
 from comfy_api.input_impl import VideoFromFile
 from comfy_api.input import VideoInput
 from comfy_api.latest import io
+from .internal_schema import hidden_schema
 from comfy_extras import nodes_minimax_h3 as h3_nodes
 from server import PromptServer
 
@@ -155,19 +157,22 @@ class TrimmedTimelineVideo(VideoInput):
 
 
 def _load_omni_rewriter():
-    """Load the optional Prompt Rewriter plugin without making it mandatory."""
+    """Load the optional Prompt Rewriter plugin without changing sys.path."""
 
     try:
         return importlib.import_module("minimax_h3_rewriter.writer_omni")
     except ModuleNotFoundError as first_error:
         for custom_nodes_root in folder_paths.get_folder_paths("custom_nodes"):
-            candidate = Path(custom_nodes_root) / OMNI_REWRITER_DIRECTORY
-            if candidate.is_dir() and str(candidate) not in sys.path:
-                sys.path.insert(0, str(candidate))
-                try:
-                    return importlib.import_module("minimax_h3_rewriter.writer_omni")
-                except ModuleNotFoundError:
-                    continue
+            candidate = Path(custom_nodes_root) / OMNI_REWRITER_DIRECTORY / "minimax_h3_rewriter" / "writer_omni.py"
+            if not candidate.is_file():
+                continue
+            spec = importlib.util.spec_from_file_location("minimax_h3_rewriter.writer_omni", candidate)
+            if spec is None or spec.loader is None:
+                continue
+            module = importlib.util.module_from_spec(spec)
+            sys.modules.setdefault("minimax_h3_rewriter.writer_omni", module)
+            spec.loader.exec_module(module)
+            return module
         raise RuntimeError(
             "MiniMax-H3-Prompt-Rewriter-ComfyUI is missing; install it before using the H3 Omni media prompt bridge."
         ) from first_error
@@ -276,13 +281,37 @@ def _safe_name(value: str) -> str:
     return (stem or "media")[:180]
 
 
+def _input_roots() -> list[Path]:
+    roots = [Path(folder_paths.get_input_directory()).resolve()]
+    shared = getattr(folder_paths, "input_directory", None)
+    if shared:
+        shared_path = Path(shared).resolve()
+        if shared_path not in roots:
+            roots.append(shared_path)
+    return roots
+
+
+def _materialize_input(name: str) -> None:
+    """Pull a workflow upload onto this worker when it is not already local.
+
+    RunningHub stores uploads in object storage. ``get_annotated_filepath`` only
+    returns a path; ``exists_annotated_filepath`` is what actually downloads it.
+    Stock ComfyUI has no such helper, so a missing attribute is ignored.
+    """
+
+    exists = getattr(folder_paths, "exists_annotated_filepath", None)
+    if exists is not None:
+        exists(name)
+
+
 def _safe_input_path(relative_name: str) -> Path:
-    root = Path(folder_paths.get_input_directory()).resolve()
-    candidate = (root / str(relative_name or "").replace("/", os.sep)).resolve()
-    try:
-        candidate.relative_to(root)
-    except ValueError as exc:
-        raise ValueError("Media path is outside ComfyUI input directory") from exc
+    name = str(relative_name or "").replace("\\", "/")
+    candidate = Path(folder_paths.get_annotated_filepath(name)).resolve()
+    if not candidate.is_file():
+        _materialize_input(name)
+        candidate = Path(folder_paths.get_annotated_filepath(name)).resolve()
+    if not any(candidate == root or root in candidate.parents for root in _input_roots()):
+        raise ValueError("Media path is outside ComfyUI input directory")
     if not candidate.is_file():
         raise FileNotFoundError(f"Reference media not found: {relative_name}")
     return candidate
@@ -436,7 +465,7 @@ def _ensure_preview_proxy(source: Path) -> str:
     try:
         completed = subprocess.run(
             command, capture_output=True, text=True, check=False,
-            creationflags=creation_flags, timeout=180,
+            creationflags=creation_flags, timeout=30, stdin=subprocess.DEVNULL,
         )
         if completed.returncode != 0 or not temporary.is_file():
             detail = (completed.stderr or completed.stdout or "unknown ffmpeg error").strip()[-1200:]
@@ -1533,74 +1562,6 @@ async def _acquire_http_slot(semaphore: asyncio.Semaphore) -> bool:
         return False
 
 
-async def _request_json(request: web.Request) -> dict[str, Any]:
-    try:
-        payload = await request.json()
-    except Exception as exc:
-        raise ValueError("Request body must be valid JSON") from exc
-    if not isinstance(payload, dict):
-        raise ValueError("Request body must be a JSON object")
-    return payload
-
-
-@PromptServer.instance.routes.post("/h3_workbench/vendor/media_info")
-async def media_info(request: web.Request) -> web.Response:
-    acquired = False
-    try:
-        payload = await _request_json(request)
-        kind = str(payload.get("kind") or "").lower()
-        if kind not in MEDIA_EXTENSIONS:
-            raise ValueError("Media type must be image, audio, or video")
-        path = _safe_uploaded_path(str(payload.get("filename") or ""), kind)
-        acquired = await _acquire_http_slot(_MEDIA_INFO_SEMAPHORE)
-        if not acquired:
-            return web.json_response({"error": "Media inspection is busy; try again shortly"}, status=429)
-        info = await asyncio.get_running_loop().run_in_executor(
-            None, _uploaded_media_info, path, kind
-        )
-        return web.json_response(info)
-    except FileNotFoundError:
-        return web.json_response({"error": "Uploaded media was not found"}, status=404)
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    except Exception:
-        log.exception("Media inspection failed")
-        return web.json_response({"error": "Cannot inspect the uploaded media"}, status=400)
-    finally:
-        if acquired:
-            _MEDIA_INFO_SEMAPHORE.release()
-
-
-@PromptServer.instance.routes.post("/h3_workbench/vendor/preview_proxy")
-async def preview_proxy(request: web.Request) -> web.Response:
-    """Return (and lazily create) the cached low-resolution monitoring proxy."""
-
-    acquired = False
-    try:
-        payload = await _request_json(request)
-        path = _safe_uploaded_path(str(payload.get("filename") or ""), "video")
-        acquired = await _acquire_http_slot(_PREVIEW_SEMAPHORE)
-        if not acquired:
-            return web.json_response({"error": "Preview generation is busy; try again shortly"}, status=429)
-        proxy = await asyncio.get_running_loop().run_in_executor(None, _ensure_preview_proxy, path)
-        return web.json_response({
-            "proxy": proxy,
-            "width": PREVIEW_MAX_WIDTH,
-            "height": PREVIEW_MAX_HEIGHT,
-            "fps": PREVIEW_FPS,
-        })
-    except FileNotFoundError:
-        return web.json_response({"error": "Uploaded video was not found"}, status=404)
-    except ValueError as exc:
-        return web.json_response({"error": str(exc)}, status=400)
-    except Exception:
-        log.exception("Preview proxy failed")
-        return web.json_response({"error": "Cannot create the preview video"}, status=400)
-    finally:
-        if acquired:
-            _PREVIEW_SEMAPHORE.release()
-
-
 def _encode_timeline_plan(
     plan: dict[str, Any], clip, vae, audio_vae, prompt: str, ref_image_size: str
 ) -> tuple[Any, Any, dict[str, Any], dict[str, Any]]:
@@ -1635,8 +1596,8 @@ class MiniMaxH3TimelinePlanner(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3TimelinePlanner",
+        return hidden_schema(
+            runtime_name="MiniMaxH3TimelinePlanner",
             display_name="MiniMax H3 Material Planner",
             description=(
                 "Edit a timeline and output a lightweight material plan. The plan may feed a prompt "
@@ -1734,8 +1695,8 @@ class MiniMaxH3OmniPromptBridge(io.ComfyNode):
     def define_schema(cls):
         tasks, models, quantizations = _omni_schema_choices()
         default_task = "REF2AV" if "REF2AV" in tasks else tasks[0]
-        return io.Schema(
-            node_id="MiniMaxH3OmniPromptBridge",
+        return hidden_schema(
+            runtime_name="MiniMaxH3OmniPromptBridge",
             display_name="MiniMax H3 Omni Media Prompt Bridge",
             description=(
                 "Read the planner's ordered Omni media bundle and call the MiniMax-H3 Prompt Rewriter "
@@ -1821,9 +1782,9 @@ class MiniMaxH3OmniPromptBridge(io.ComfyNode):
             raise _omni_interface_error("DEFAULT_OPTIONS", exc) from exc
         if options:
             settings.update(options)
-        node_id = getattr(getattr(cls, "hidden", None), "unique_id", None)
+        progress_node = getattr(getattr(cls, "hidden", None), "unique_id", None)
         try:
-            progress = module.NodeProgress(node_id)
+            progress = module.NodeProgress(progress_node)
         except (AttributeError, TypeError) as exc:
             raise _omni_interface_error("NodeProgress", exc) from exc
         try:
@@ -1854,8 +1815,8 @@ class MiniMaxH3TimelineEncoder(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3TimelineEncoder",
+        return hidden_schema(
+            runtime_name="MiniMaxH3TimelineEncoder",
             display_name="MiniMax H3 Plan Encoder",
             description="Encode a material plan and final H3 prompt into references, native Guides, conditioning, and AV latent.",
             category="model/conditioning/minimax",
@@ -1892,8 +1853,8 @@ class MiniMaxH3TimelineEncoder(io.ComfyNode):
 class MiniMaxH3TimelineDirector(io.ComfyNode):
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3TimelineDirector",
+        return hidden_schema(
+            runtime_name="MiniMaxH3TimelineDirector",
             display_name="MiniMax H3 Timeline Director",
             description=(
                 "Assemble H3 references on an editable timeline. Overlapping video can use native Add Guide, "

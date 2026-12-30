@@ -1,9 +1,10 @@
 // CPU-only DOM tests: no browser, GPU, ComfyUI server or operating-system UI.
 import {test} from 'node:test';import assert from 'node:assert/strict';import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {Window} from 'happy-dom';import {createEditor} from '../../web/workbench/editor.js';
 const base=JSON.parse(readFileSync(new URL('../fixtures/workbench-editor.api.json',import.meta.url),'utf8'));
 function project(){const p=JSON.parse(base['12'].inputs.project_data);p.id='cpu-ui';p.assets=[{id:'a',kind:'image',name:'原图甲.png',file:'a.png'},{id:'b',kind:'image',name:'原图乙.png',file:'b.png'},{id:'voice',kind:'audio',name:'原声.mp3',file:'voice.mp3',duration:52,has_audio:true}];p.segments[0].prompt='<Picture 1> 是人，<Picture 2> 是商品。';p.segments[0].assignments=[{asset_id:'a'},{asset_id:'b'}];return p;}
-async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{},catalog={}){
+async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{},catalog={},loaderNames=Object.keys(catalog)){
  const win=new Window({url:'http://cpu.invalid',settings:{disableJavaScriptFileLoading:true}});
  globalThis.window=win;globalThis.document=win.document;globalThis.FormData=win.FormData;
  globalThis.requestAnimationFrame=win.requestAnimationFrame.bind(win);globalThis.cancelAnimationFrame=win.cancelAnimationFrame.bind(win);
@@ -13,11 +14,18 @@ async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{}
  const calls=[];let saved=null,queued=0;
  const editor=createEditor({root,initial,persist:p=>saved=structuredClone(p),queue:async()=>queued++,resize:()=>{},connected,
   viewURL:file=>'/media/'+file,request:async(path,opts)=>{
-   calls.push({path,opts});if(path==='/models')return {latent_upscalers:Object.keys(catalog),upscaler_info:catalog,samplers:['euler','heun','dpmpp_2m_sde'],schedulers:['simple','beta','karras','bong_tangent']};
-   if(path==='/upload'){const f=opts.body.get('file');return {id:'upload-'+calls.length,name:f.name,file:f.name,kind:f.name.endsWith('.wav')?'audio':'image'};}
+   calls.push({path,opts});
+   if(path==='/object_info/LatentUpscaleModelLoader'){
+     return {LatentUpscaleModelLoader:{input:{required:{model_name:['COMBO',{options:loaderNames}]}}}};
+   }
+   if(path==='/object_info/H3DirectorWorkbench'){
+     const models=Object.fromEntries(Object.entries(catalog).map(([k,v])=>[createHash('sha256').update(k.replaceAll('\\','/')).digest('hex'),v]));
+     return {H3DirectorWorkbench:{input:{required:{project_data:['STRING',{h3_lifts:{models,pending:false}}]}}}};
+   }
+   if(path==='/upload/image'){const f=opts.body.get('image');return {name:f.name,subfolder:'h3_workbench/test',type:'input'};}
    if(path==='/preflight')return {frames:192,affected:[]};return {};
   }});
- await Promise.resolve();
+ await editor.modelsReady;
  const event=(el,type,extra={})=>{const e=new win.Event(type,{bubbles:true,cancelable:true});for(const [k,v]of Object.entries(extra))Object.defineProperty(e,k,{value:v});el.dispatchEvent(e);return e;};
  const change=(selector,value)=>{const el=root.querySelector(selector);assert.ok(el,selector);el.value=value;event(el,'change');};
  const close=async()=>{editor.destroy();await win.happyDOM.close();};
@@ -100,9 +108,9 @@ test('scoped external upload does not intercept node-body drops or duplicate upl
  const h=await harness();try{
   const dt=transfer([new h.win.File(['pixels'],'test.png')]);
   const outside=h.event(h.root.querySelector('[data-prompt]'),'drop',{dataTransfer:dt});assert.equal(outside.defaultPrevented,false);
-  assert.equal(h.calls.filter(x=>x.path==='/upload').length,0);
+  assert.equal(h.calls.filter(x=>x.path==='/upload/image').length,0);
   const inside=h.event(h.root.querySelector('[data-upload-zone]'),'drop',{dataTransfer:dt});assert.equal(inside.defaultPrevented,true);
-  await new Promise(r=>setTimeout(r,0));assert.equal(h.calls.filter(x=>x.path==='/upload').length,1);
+  await new Promise(r=>setTimeout(r,0));assert.equal(h.calls.filter(x=>x.path==='/upload/image').length,1);
   assert.equal(h.editor.getProject().assets.length,4);
  }finally{await h.close();}
 });
@@ -112,7 +120,7 @@ test('library drag moves same-kind cards without copying or changing existing se
   assert.equal(dt.dropEffect,'move');assert.deepEqual(h.editor.getProject().assets.map(a=>a.id),['b','a','voice']);
   assert.equal(h.editor.getProject().assets.length,3);assert.deepEqual(h.editor.getProject().segments[0].assignments.map(r=>r.asset_id),['a','b']);
   assert.deepEqual([...h.root.querySelectorAll('[data-origin="library"]')].map(x=>x.dataset.asset),['b','a','voice']);
-  assert.equal(h.calls.filter(x=>x.path==='/upload').length,0);
+  assert.equal(h.calls.filter(x=>x.path==='/upload/image').length,0);
  }finally{await h.close();}
 });
 test('entire composer is a reference target; local reorder updates Pic numbers without editing prompt',async()=>{
@@ -138,7 +146,7 @@ test('pointer drag starts on a thumbnail button and visibly reorders at scaled c
   assert.deepEqual([...h.root.querySelectorAll('[data-origin="library"]')].map(x=>x.dataset.asset),['b','a','voice']);
   assert.equal(h.win.document.querySelector('.h3wb-drag-preview'),null);
   assert.equal(h.editor.getProject().segments[0].prompt,project().segments[0].prompt);
-  assert.equal(h.calls.filter(x=>x.path==='/upload').length,0);
+  assert.equal(h.calls.filter(x=>x.path==='/upload/image').length,0);
  }finally{await h.close();}
 });
 test('pointer cancellation leaves local reference order and prompt intact',async()=>{
@@ -434,7 +442,7 @@ test('a drop carrying both internal MIME and Files never uploads a duplicate',as
   const dt=transfer([new h.win.File(['pixels'],'unwanted.png')]);
   h.event(h.root.querySelector('[data-origin="library"][data-asset="a"]'),'dragstart',{dataTransfer:dt});
   h.event(h.root.querySelector('.composer'),'drop',{dataTransfer:dt,clientX:1,clientY:1});await Promise.resolve();
-  assert.equal(h.calls.filter(x=>x.path==='/upload').length,0);assert.equal(h.editor.getProject().assets.length,3);assert.equal(h.editor.getProject().segments[0].assignments.length,2);
+  assert.equal(h.calls.filter(x=>x.path==='/upload/image').length,0);assert.equal(h.editor.getProject().assets.length,3);assert.equal(h.editor.getProject().segments[0].assignments.length,2);
  }finally{await h.close();}
 });
 test('sampling menus use server options, preserve saved selections and constrain SelfLift',async()=>{
@@ -463,7 +471,7 @@ test('external sampler and sigma inputs own their respective sampling controls',
 test('dropping multiple external types in the library uploads once each and keeps categories separate',async()=>{
  const h=await harness();try{
   const dt=transfer([new h.win.File(['pixels'],'new.png'),new h.win.File(['audio'],'new.wav')]);h.event(h.root.querySelector('[data-upload-zone]'),'drop',{dataTransfer:dt});
-  await new Promise(r=>setTimeout(r,0));assert.equal(h.calls.filter(x=>x.path==='/upload').length,2);
+  await new Promise(r=>setTimeout(r,0));assert.equal(h.calls.filter(x=>x.path==='/upload/image').length,2);
   assert.equal(h.root.querySelectorAll('[data-kind="image"] .asset').length,3);assert.equal(h.root.querySelectorAll('[data-kind="audio"] .asset').length,2);
  }finally{await h.close();}
 });
@@ -562,5 +570,23 @@ test('2D tier follows the effective lift path and survives old projects and exte
   assert.equal(h.root.querySelector(field('upscaler')).disabled,true);
   assert.equal(tier().disabled,false);assert.equal(tier().value,'4');
   assert.match(h.root.querySelector('[data-autolift]').textContent,/外接 SelfLift/);
+ }finally{await h.close();}
+});
+
+test('RH only offers native loader files and keeps tiers for unclassified models',async()=>{
+ const p=project();p.settings.selflift=true;p.settings.upscaler='mounted-later';
+ const h=await harness(p,()=>false,()=>{},{'private-only':{architecture:'2D',sharpness:true},
+   '目录/a':{architecture:'3D',sharpness:false}},['mounted-later','目录\\a']);
+ try{
+  const choices=h.root.querySelector('[data-field="settings.upscaler"]');
+  assert.deepEqual([...choices.options].map(o=>o.textContent),['mounted-later','[3D] 目录\\a']);
+  assert.ok(h.calls.every(c=>c.path.startsWith('/object_info/')));
+  assert.ok(!JSON.stringify(h.editor.getProject()).includes('h3_lifts'));
+  const tier='[data-field="settings.upscaler_sharpness"]';
+  assert.equal(h.root.querySelector(tier).disabled,false);
+  h.change(tier,'5');
+  h.editor.result({h3_workbench:[{complete:true,frames:192,seed:'8',effective:{upscaler:'mounted-later',upscaler_architecture:'3D'}}]});
+  assert.equal(h.root.querySelector(tier).disabled,true);
+  assert.match(h.root.querySelector('[data-autolift]').textContent,/已识别 3D/);
  }finally{await h.close();}
 });

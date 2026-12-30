@@ -870,16 +870,3 @@ class SelfLiftH3TST:
 
     def patch(self, model, tau, log_diagnostics):
         return (h3_tst.patch_model(model, tau, log_diagnostics),)
-
-
-NODE_CLASS_MAPPINGS = {
-    "SelfLiftH3Sampler": SelfLiftH3Sampler,
-    "SelfLiftImageSampler": SelfLiftImageSampler,
-    "SelfLiftH3TST": SelfLiftH3TST,
-}
-
-NODE_DISPLAY_NAME_MAPPINGS = {
-    "SelfLiftH3Sampler": "SelfLift Progressive Sampler (MiniMax H3)",
-    "SelfLiftImageSampler": "SelfLift Progressive Sampler (Image)",
-    "SelfLiftH3TST": "H3 Temporal State Transport (TST)",
-}

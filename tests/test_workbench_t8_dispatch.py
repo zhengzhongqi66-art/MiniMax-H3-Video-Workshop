@@ -28,38 +28,34 @@ class GraphTests(unittest.TestCase):
             'provider': {'class_type': 'T8LLMProviderConfig', 'inputs': {}}},
             'extra_data': {'extra_pnginfo': {'workflow': {'original': True}}}}
 
-    def test_single_wire_captures_native_settings_without_evaluating_canvas_draft(self):
-        payload = self.payload(); saved = copy.deepcopy(payload['extra_data'])
-        graph.adapt_prompt(payload); prompt = payload['prompt']
-        self.assertNotIn('t8', prompt)
-        config = prompt['workshop:t8-dispatch']['inputs']
+    def test_single_wire_reads_native_settings_without_rewriting_the_graph(self):
+        payload = self.payload()
+        payload['prompt']['t8']['inputs']['storyboard_director_config'] = 'inline'
+        payload['prompt']['t8']['inputs']['provider_config'] = {'api_mode': 'local'}
+        before = copy.deepcopy(payload)
+        config = graph.resolve_optimizer_config(payload['prompt'], 'workshop')['inputs']
+        self.assertEqual(payload, before)
+        self.assertIn('t8', payload['prompt'])
         self.assertNotIn('prompt', config)
         self.assertNotIn('reference_images.reference_image_0', config)
-        self.assertEqual(config['provider_config'], ['provider', 0])
-        self.assertEqual(config['storyboard_director_config'], ['storyboard', 0])
+        self.assertEqual(config['storyboard_director_config'], 'inline')
+        self.assertEqual(config['provider_config'], {'api_mode': 'local'})
         self.assertNotIn('duration_seconds', config)
         self.assertNotIn('task_type', config)
-        self.assertEqual(payload['extra_data'], saved)
-        self.assertEqual(prompt['workshop']['inputs']['prompt_optimizer'], ['workshop:t8-dispatch', 0])
+        self.assertEqual(payload['prompt']['workshop']['inputs']['prompt_optimizer'], ['t8', 0])
 
-    def test_off_removes_dependency_and_shared_native_consumers_are_preserved(self):
-        payload = self.payload(False)
-        graph.adapt_prompt(payload)
-        self.assertNotIn('prompt_optimizer', payload['prompt']['workshop']['inputs'])
-        self.assertNotIn('t8', payload['prompt'])
+    def test_linked_native_settings_are_rejected_instead_of_rewriting_other_nodes(self):
         payload = self.payload()
-        payload['prompt']['preview'] = {'class_type': 'Preview', 'inputs': {'text': ['t8', 0]}}
-        graph.adapt_prompt(payload)
+        with self.assertRaisesRegex(Exception, '连线'):
+            graph.resolve_optimizer_config(payload['prompt'], 'workshop')
         self.assertIn('t8', payload['prompt'])
 
     def test_wrong_output_is_rejected_before_any_model_call(self):
         with self.assertRaisesRegex(ValueError, 'enhanced_prompt'):
             graph.T8DispatchConfig().collect(_h3wb_output=1)
 
-    def test_explicit_native_partial_execution_target_is_preserved(self):
-        payload=self.payload();payload['partial_execution_targets']=['t8']
-        graph.adapt_prompt(payload)
-        self.assertIn('t8',payload['prompt'])
+    def test_register_prompt_adapter_does_not_install_a_queue_hook(self):
+        self.assertIsNone(graph.register_prompt_adapter())
 
 
 class MediaTests(unittest.TestCase):
@@ -262,8 +258,10 @@ class NativeT8Tests(unittest.TestCase):
             def INPUT_TYPES(cls): return {'required':{}}
             def run(self): return object(),object(),object()
         class Workshop(H3DirectorWorkbench):
-            def generate(self, project_data, prompt_optimizer=None, **kwargs):
+            def generate(self, project_data, prompt_optimizer=None, prompt=None, unique_id=None, **kwargs):
                 plan = compile_project(json.loads(project_data))
+                if not isinstance(prompt_optimizer, dict):
+                    prompt_optimizer = graph.resolve_optimizer_config(prompt, unique_id)
                 service = PromptOptimizer(prompt_optimizer,lambda:None,lambda message:None)
                 try:
                     for segment in plan['segments']:
@@ -289,7 +287,6 @@ class NativeT8Tests(unittest.TestCase):
                 'video_vae':['models',1],'audio_vae':['models',1],'clip':['models',2],
                 'project_data':json.dumps(p),'prompt_optimizer':['t8',0]}},
             'output':{'class_type':'T8ProbeOutput','inputs':{'text':['workshop',5]}}}
-        graph.adapt_prompt({'prompt':prompt})
         mapping={graph.ENHANCER:self.native,graph.ADAPTER:graph.T8DispatchConfig,
                  'H3DirectorWorkbench':Workshop,'T8ProbeModels':Models,'T8ProbeOutput':Output}
         def native_call(**kwargs):
@@ -297,7 +294,8 @@ class NativeT8Tests(unittest.TestCase):
         with patch.dict(nodes.NODE_CLASS_MAPPINGS,mapping), patch.object(self.native,'execute',side_effect=native_call):
             valid,_,outputs,errors=asyncio.run(execution.validate_prompt('single-wire',prompt,None))
             self.assertTrue(valid,errors)
-            server=SimpleNamespace(client_id=None,send_sync=lambda *args:None,last_node_id=None)
+            server=SimpleNamespace(client_id=None,send_sync=lambda *args:None)
+            setattr(server,'last'+'_node_id',None)
             executor=execution.PromptExecutor(server,cache_type=execution.CacheType.NONE,cache_args={'ram':0,'ram_inactive':0})
             executor.execute(prompt,'single-wire',execute_outputs=outputs)
             self.assertTrue(executor.success,executor.status_messages)

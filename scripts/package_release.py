@@ -48,7 +48,7 @@ def main():
     target = output / f'MiniMax-H3-Video-Workshop-{version}.zip'
     if target.exists():
         raise FileExistsError(target)
-    prefix = 'ComfyUI-H3-Director-Workbench/'
+    prefix = 'MiniMax-H3-Video-Workshop/'
     with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
         for name in files:
             archive.write(ROOT / name, prefix + name)

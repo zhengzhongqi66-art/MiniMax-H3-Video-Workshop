@@ -27,9 +27,6 @@ from .h3_upscaler_2d import LatentResizer2D
 
 _FOLDER = "latent_upscale_models"
 
-if _FOLDER not in folder_paths.folder_names_and_paths:
-    folder_paths.add_model_folder_path(_FOLDER, os.path.join(folder_paths.models_dir, _FOLDER))
-
 
 def _normalization(channels):
     return nn.GroupNorm(32, channels)
@@ -254,11 +251,12 @@ class LatentResizer3D(nn.Module):
         return self.conv_out(x)
 
 
-_model_cache = {}
-
-
 def _model_path(model_name):
-    for folder in folder_paths.get_folder_paths(_FOLDER):
+    try:
+        folders = folder_paths.get_folder_paths(_FOLDER)
+    except Exception:
+        return None
+    for folder in folders:
         candidate = os.path.join(folder, model_name)
         if os.path.isfile(candidate):
             return candidate
@@ -281,7 +279,7 @@ def _canonical_weight_key(name):
 
 def checkpoint_is_h3_compatible(model_name):
     try:
-        inspect_checkpoint(model_name)
+        inspect_checkpoint(model_name, mounted_only=True)
         return True
     except (ValueError, OSError):
         return False
@@ -399,8 +397,17 @@ def _build(sd):
     return kind, model
 
 
-def _identity(model_name):
+def _selected_path(model_name):
+    # Keep RH's original folder lookup. A worker may resolve a listed file only
+    # when the native ComfyUI resolver is called. Never do this during a scan.
     path = _model_path(model_name)
+    if not path:
+        path = folder_paths.get_full_path_or_raise(_FOLDER, model_name)
+    return path
+
+
+def _identity(model_name, mounted_only):
+    path = _model_path(model_name) if mounted_only else _selected_path(model_name)
     if not path:
         raise FileNotFoundError(f"缺少放大模型：{model_name}")
     stat = os.stat(path)
@@ -430,8 +437,8 @@ def _inspect(identity):
     return kind, bool(getattr(model, "tier_dim", 0))
 
 
-def inspect_checkpoint(model_name):
-    identity = _identity(model_name)
+def inspect_checkpoint(model_name, *, mounted_only=False):
+    identity = _identity(model_name, mounted_only)
     try:
         kind, sharpness = _inspect(identity)
     except Exception as exc:
@@ -456,30 +463,31 @@ def _normalize_checkpoint_dtype(state_dict, model_name=""):
             for name, value in state_dict.items()}
 
 
+def _unload_patcher(patcher):
+    loaded = [entry for entry in comfy.model_management.current_loaded_models if getattr(entry, 'model', None) is patcher]
+    for entry in loaded:
+        entry.model_unload()
+        comfy.model_management.current_loaded_models.remove(entry)
+
+
 def _load_model(model_name, device, expected_revision=None):
     info = inspect_checkpoint(model_name)
     revision = info["revision"]
     if expected_revision and expected_revision != revision:
         raise ValueError("放大模型在执行期间变化，请重新排队")
-    key = (model_name, str(device), revision)
-    if key in _model_cache:
-        return _model_cache[key]
 
     import comfy.utils
-    path = _model_path(model_name)
+    path = _selected_path(model_name)
     sd = _normalize_checkpoint_keys(comfy.utils.load_torch_file(path, safe_load=True))
     sd = _normalize_checkpoint_dtype(sd, model_name)
     kind, model = _build(sd)
     if info != inspect_checkpoint(model_name) or kind != info["architecture"]:
         raise ValueError("放大模型在加载期间变化，请重新排队")
     logging.info("[AutoLift] H3 %s / %s / %s", kind, model_name, model.conv_in.weight.dtype)
-    for stale in [k for k in _model_cache if k[:2] == key[:2]]:
-        _model_cache.pop(stale)
     model = model.eval().requires_grad_(False)
     patcher = comfy.model_patcher.CoreModelPatcher(
         model, load_device=device,
         offload_device=comfy.model_management.unet_offload_device())
-    _model_cache[key] = patcher
     return patcher
 
 
@@ -505,6 +513,15 @@ def learned_latent_lift(z0_low, out_hw, model_name, device=None, temporal_split=
 
     log_memory("upscaler before_load", device)
     patcher = _load_model(model_name, device, expected_revision)
+    try:
+        return _lift_loaded(patcher, z0_low, out_hw, model_name, device, temporal_split, scale, h, w, sharpness)
+    finally:
+        _unload_patcher(patcher)
+        del patcher
+
+
+def _lift_loaded(patcher, z0_low, out_hw, model_name, device, temporal_split, scale, h, w, sharpness):
+    H, W = out_hw
     model = patcher.model
     memory_required = _inference_memory_required(model, z0_low, (H, W))
     length = z0_low.shape[2]

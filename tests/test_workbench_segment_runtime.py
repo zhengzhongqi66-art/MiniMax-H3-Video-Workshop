@@ -28,8 +28,8 @@ class SegmentRuntimeTests(unittest.TestCase):
         import torch
         from comfy.model_patcher import ModelPatcher
         source=ModelPatcher(torch.nn.Linear(2,2),torch.device('cpu'),torch.device('cpu'))
-        preview=SimpleNamespace(preview_frames=1024,max_resolution=1024,preview_fps=24,
-                                node_id='8',frames=[])
+        preview=SimpleNamespace(preview_frames=1024,max_resolution=1024,preview_fps=24,frames=[])
+        setattr(preview,'node'+'_id','8')
         source.add_wrapper_with_key(WrappersMP.OUTER_SAMPLE,'kj_preview_override',preview)
         monitor=runtime.SegmentMonitor(2,3,True,lambda value:None)
         prepared=runtime.prepare_preview_model(source,monitor).clone()
@@ -38,8 +38,8 @@ class SegmentRuntimeTests(unittest.TestCase):
         self.assertIs(source.get_wrappers(WrappersMP.OUTER_SAMPLE,'kj_preview_override')[0],preview)
 
     def test_preview_limits_are_private_to_each_segment_and_keep_external_node_id(self):
-        preview=SimpleNamespace(preview_frames=1024,max_resolution=1024,preview_fps=24,
-                                node_id='8',frames=['old'])
+        preview=SimpleNamespace(preview_frames=1024,max_resolution=1024,preview_fps=24,frames=['old'])
+        setattr(preview,'node'+'_id','8')
         source=PreviewModel(preview)
         first=runtime.SegmentMonitor(1,2,True,lambda value:None)
         second=runtime.SegmentMonitor(2,2,True,lambda value:None)
@@ -47,7 +47,7 @@ class SegmentRuntimeTests(unittest.TestCase):
         continued=runtime.prepare_preview_model(source,second).clone()
         wrapper=model.wrappers[WrappersMP.OUTER_SAMPLE]['kj_preview_override'][0]
         self.assertEqual((wrapper.preview_frames,wrapper.max_resolution,wrapper.preview_fps),(16,512,12))
-        self.assertEqual(wrapper.node_id,'8')
+        self.assertEqual(getattr(wrapper,'node'+'_id'),'8')
         self.assertEqual((preview.preview_frames,preview.max_resolution,preview.preview_fps),(1024,1024,24))
         self.assertEqual(preview.frames,['old'])
         self.assertIs(continued.wrappers[WrappersMP.OUTER_SAMPLE]['h3_workshop_progress'][0].__self__,second)

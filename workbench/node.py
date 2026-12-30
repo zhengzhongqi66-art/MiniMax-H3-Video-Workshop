@@ -16,8 +16,9 @@ class H3DirectorWorkbench:
 
     @classmethod
     def INPUT_TYPES(cls):
+        from .http import lift_metadata
         return {'required':{'model':('MODEL',),'video_vae':('VAE',),'audio_vae':('VAE',),'clip':('CLIP',),
-                            'project_data':('STRING',{'multiline':True,'default':json.dumps(default_project(),ensure_ascii=False)})},
+                            'project_data':('STRING',{'multiline':True,'h3_lifts':lift_metadata(),'default':json.dumps(default_project(),ensure_ascii=False)})},
                 'optional':{'r2v_groups':('MMX_DIR_GROUP',),'selflift':('MMX_DIR_SELFLIFT',),
                             'sampler':('SAMPLER',),'sigmas':('SIGMAS',),
                             'prompt_optimizer':('STRING,T8_LLM_PROVIDER_CONFIG',{'lazy':True})},
@@ -27,9 +28,7 @@ class H3DirectorWorkbench:
     def IS_CHANGED(cls,**kwargs):return float('nan')
 
     def check_lazy_status(self,project_data,prompt_optimizer=None,**kwargs):
-        from .project import normalize
-        if normalize(project_data)['settings']['prompt_optimization'] and prompt_optimizer is None:
-            return ['prompt_optimizer']
+        # T8 settings are read from the prompt snapshot. Do not pull that node.
         return []
 
     def generate(self,model,video_vae,audio_vae,clip,project_data,r2v_groups=None,selflift=None,
@@ -43,6 +42,11 @@ class H3DirectorWorkbench:
                     modified=Path(module.__file__).stat().st_mtime_ns
                     if getattr(module,'_h3_loaded_mtime',0)!=modified:
                         importlib.reload(module);module._h3_loaded_mtime=modified
+        from .project import normalize
+        from .t8_graph import resolve_optimizer_config
+        if normalize(project_data)['settings']['prompt_optimization']:
+            if not isinstance(prompt_optimizer, dict):
+                prompt_optimizer = resolve_optimizer_config(prompt, unique_id)
         from .execution import execute
         return execute(model,video_vae,audio_vae,clip,project_data,r2v_groups,selflift,sampler,sigmas,prompt,unique_id,
                        prompt_optimizer=prompt_optimizer)

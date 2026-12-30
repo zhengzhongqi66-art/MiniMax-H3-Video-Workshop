@@ -8,7 +8,24 @@ import {resolveSize,selectedSize,referenceCanvas,referencePreset} from './resolu
 import {timelineZoom,timelineZoomStep,timelineZoomFromStep,rulerMarks} from './timeline.js';
 export const FPS=24;
 export const align=n=>5+17*Math.ceil((Math.max(5,Math.round(Number(n)))-5)/17);
-const uid=()=>crypto.randomUUID().replaceAll('-','');
+export function uid(){
+  try{
+    const c=globalThis.crypto;
+    if(c&&typeof c.getRandomValues==='function'){
+      const bytes=c.getRandomValues(new Uint8Array(16));
+      bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+      let hex='';
+      for(let i=0;i<bytes.length;i++)hex+=bytes[i].toString(16).padStart(2,'0');
+      return hex;
+    }
+  }catch(e){}
+  let hex='';
+  for(let i=0;i<32;i++)hex+=((Math.random()*16)|0).toString(16);
+  return hex;
+}
+try{
+  if(globalThis.crypto&&typeof globalThis.crypto.randomUUID!=='function')globalThis.crypto.randomUUID=()=>uid();
+}catch(e){}
 const clone=x=>JSON.parse(JSON.stringify(x));
 const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -23,7 +40,10 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  }
  let project=viewProject(initial),selected=project.ui?.selected||0,unit=project.ui?.unit||'seconds',view=project.ui?.view||'tabs';
  let zoom=timelineZoom(project.ui?.timeline_zoom);
- let status='草稿',error=false,upscalers=[],upscalerInfo={},samplers=[],schedulers=[],lastReport=null;let detailsOpen=false;
+ const SAMPLERS=['euler','heun','dpmpp_2m_sde'];
+ const SCHEDULERS=['simple','beta','karras','bong_tangent'];
+ let samplers=[...SAMPLERS],schedulers=[...SCHEDULERS],upscalers=[],upscalerInfo=Object.create(null),liftTimer=null;
+ let status='草稿',error=false,lastReport=null;let detailsOpen=false;
  const optimizedPrompts=new Map(),optimizedOpen=new Set();
  let saveTimer=null,disposed=false,dragCleanup=null,mentions=null,promptEditor=null;
  const asset=id=>project.assets.find(a=>a.id===id),seg=()=>project.segments[selected];
@@ -73,7 +93,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
      return option(x,arch?'['+arch+'] '+x:x,name,arch==='不兼容');
    }).join('');
    let hint=external?'以外接 SelfLift 权重为准。仅支持锐度的 2D 模型使用档位，3D 忽略。':
-      name==='none'?'未使用学习型放大模型。':!info?'按模型权重自动识别 2D / 3D。':
+      name==='none'?'未使用学习型放大模型。':!info?'运行时按实际权重识别。锐度仅对支持档位的 2D 模型生效。':
       info.architecture==='不兼容'?'该文件不兼容，请选择 H3 Latent 放大模型。':
       info.architecture==='3D'?'已识别 3D · 沿用原工坊放大方式。':
       info.sharpness?'已识别 2D · 1 最贴近原图，6 最锐。':'已识别 2D · 此权重不支持锐度调节。';
@@ -82,7 +102,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
    const last=lastReport?.effective;
    if(last?.upscaler_architecture)hint+=' 上次执行：'+last.upscaler_architecture+(last.upscaler_sharpness?'，锐度 '+last.upscaler_sharpness:'')+'。';
    const tiers=[1,2,3,4,5,6].map(x=>option(x,x,current.upscaler_sharpness)).join('');
-   const showTier=external||(!skip&&info?.sharpness);
+   const showTier=external||(!skip&&name!=='none'&&(info?info.sharpness:!!name));
    const sharp='<label '+(showTier?'':'style="display:none"')+'>2D 锐度<select data-field="settings.upscaler_sharpness" '+(!showTier||(!external&&!current.selflift)?'disabled':'')+'>'+tiers+'</select></label>';
    return '<label class="wide">Latent 放大模型<select data-field="settings.upscaler" '+(external?'disabled':'')+'>'+items+'</select></label>'+sharp+'<span class="hint wide" data-autolift>'+escape(hint)+'</span>';
  }
@@ -126,7 +146,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
    const tilesDisabled=mask||!current.selflift||lift;
    const optimized=optimizedPrompts.get(s.id);
    updateDOM(root,`<div class="h3wb-content">
-    <section class="library-panel" data-upload-zone aria-label="素材上传区"><div class="row spread"><span>素材库</span><div class="row"><button data-action="upload">＋ 上传素材</button><button data-action="import">导入项目</button><button data-action="export">导出项目</button></div></div>
+    <section class="library-panel" data-upload-zone aria-label="素材上传区"><div class="row spread"><span>素材库 <small class="muted">v0.1.3+RH</small></span><div class="row"><button data-action="upload">＋ 上传素材</button><button data-action="import">导入项目</button><button data-action="export">导出项目</button></div></div>
     <div class="library">${['image','video','audio'].map((kind,i)=>`<section class="bin" data-kind="${kind}"><div class="muted">${['图片','视频','音频'][i]} · ${project.assets.filter(a=>a.kind===kind).length}</div><div class="bin-items">${project.assets.filter(a=>a.kind===kind).map(a=>{
       const url=escape(viewURL(a.file));return `<div class="asset" draggable="${!groups}" data-origin="library" data-asset="${escape(a.id)}"><button data-action="assign" data-id="${escape(a.id)}" ${groups?'disabled':''}>${kind==='image'?`<img src="${url}" alt="${escape(label(a))}" draggable="false" loading="lazy">`:kind==='video'?`<video src="${url}" draggable="false" muted preload="metadata"></video>`:'<span class="audio-mark">♫</span>'}<span class="name">${escape(label(a))}</span><span class="duration">${a.duration?Number(a.duration).toFixed(1)+'s':'图片'}</span></button><button class="remove asset-remove" type="button" draggable="false" aria-label="删除${escape(label(a))}" data-action="delete-asset" data-id="${escape(a.id)}">×</button></div>`;
     }).join('')}</div></section>`).join('')}</div><div class="upload-hint">拖入图片、视频或音频 · 库内拖动排序，拖到本段素材进行分配</div></section>
@@ -150,7 +170,7 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
       <details open><summary>尺寸、参考与输出</summary><div class="settings-grid">${setting('width','输出宽度','number','step="32" min="64" max="4096"')}${setting('height','输出高度','number','step="32" min="64" max="4096"')}<label>输出模式<select data-field="settings.output_mode">${option('frames','图像＋音频 → 创建视频 → 保存视频',current.output_mode)}${option('video','低内存 VIDEO → 保存视频',current.output_mode)}</select></label><span class="hint wide">24fps；标准收尾连接 images、audio、fps 到“创建视频”，再接“保存视频”。完整帧会占用内存；低内存模式使用 VIDEO 出口。宽高按32对齐。</span></div></details>
       <details open><summary>采样与种子</summary><div class="settings-grid">${setting('steps','总步数','number',externalSigmas?'disabled':'min="1" max="200"')}<label>调度器<select data-field="settings.scheduler" ${externalSigmas?'disabled':''}>${[...new Set([...schedulers,current.scheduler])].map(x=>option(x,x,current.scheduler)).join('')}</select></label><label>采样器<select data-field="settings.sampler" ${connected('sampler')||lift?'disabled':''}>${[...new Set([...samplers,current.sampler])].map(x=>option(x,x,current.sampler,current.selflift&&!lift&&x!=='euler')).join('')}</select></label><label>CFG<input value="1" disabled></label><label>种子策略<select data-field="settings.seed_mode">${option('random','新全片任务随机一次',current.seed_mode)}${option('fixed','固定种子',current.seed_mode)}</select></label>${setting('seed','已保存种子','text',current.seed_mode==='fixed'?'inputmode="numeric"':'disabled')}<span class="hint wide">重跑复用已保存种子。${externalSigmas?'步数与调度由外接 SIGMAS 接管。':'使用内置噪声表。'}${connected('sampler')?'采样器由外接 SAMPLER 接管。':lift?'采样器需与外接 SelfLift 配置兼容。':current.selflift?'SelfLift 仅支持 Euler；关闭后可选择其他采样器。':'采样器与调度器列表来自当前 ComfyUI。'}模型、LoRA、注意力及 SigmaShift 由上游 model 提供。</span></div></details>
       <details open><summary>SelfLift</summary><div class="settings-grid">${check('selflift','启用两阶段采样')}${setting('low_steps','低清步数','number',lift?'disabled':'min="1"')}${setting('lowres_scale','低清尺寸比例','number',lift?'disabled':'min=".25" max="1" step=".05"')}<span class="hint wide">${current.low_steps<current.steps?"低清 "+current.low_steps+" 步＋高清 "+(current.steps-current.low_steps)+" 步＝总计 "+current.steps+" 步":"低清步数必须小于总步数"}</span>${liftControls(current,lift)}${setting('rho','锚点修正 rho','number',lift?'disabled':'min="0" max="1" step=".05"')}${setting('w_min','最小修正权重','number',!current.rho||lift?'disabled':'min="0" max="1" step=".05"')}${setting('w_max','最大修正权重','number',!current.rho||lift?'disabled':'min="0" max="1" step=".05"')}${check('unload_upscaler','放大后卸载放大器')}<label class="check"><input data-field="settings.highres_tiling" type="checkbox" ${current.highres_tiling?'checked':''} ${tilesDisabled?'disabled':''}>高清空间分块（实验）</label><span class="hint wide">${lift?'SelfLift 参数由外接配置包接管。':mask?'当前原音、静音或续接需要遮罩，不支持同时开启高清空间分块。':'SelfLift 使用已验证 Euler 路径。'}</span></div></details>
-      <details><summary>缓存与内存</summary><div class="settings-grid">${check('cache','保存可恢复的分段状态')}<label>帧缓存<select data-field="settings.cache_codec">${option('raw','raw（保留原始帧缓存）',current.cache_codec)}${option('ffv1','FFV1（无损压缩帧缓存）',current.cache_codec)}</select></label>${check('clear_vram_between_segments','段间清理可释放显存')}${check('clear_vram_before_decode','解码前清理可释放显存')}<div class="row wide"><button data-action="cache-info">查看缓存占用</button><button data-action="cache-clear">清理本项目缓存</button></div><span class="hint wide">修改前段会使依赖段失效；重跑先恢复所需前置状态。完整成片只包含同一有效计划的片段。画面缓存按所选格式保存一份；低内存视频输出使用 FFV1。</span></div></details>
+      <details><summary>缓存与内存</summary><div class="settings-grid">${check('cache','保存可恢复的分段状态')}<label>帧缓存<select data-field="settings.cache_codec">${option('raw','raw（保留原始帧缓存）',current.cache_codec)}${option('ffv1','FFV1（无损压缩帧缓存）',current.cache_codec)}</select></label>${check('clear_vram_between_segments','段间清理可释放显存')}${check('clear_vram_before_decode','解码前清理可释放显存')}<span class="hint wide">修改前段会使依赖段失效；重跑先恢复所需前置状态。完整成片只包含同一有效计划的片段。画面缓存按所选格式保存一份；低内存视频输出使用 FFV1。</span></div></details>
     </details>
     <div class="footer row spread"><span class="status ${error?'error':''}" data-status aria-live="polite">${escape(status)}</span><label>范围 <select data-field="settings.run_scope">${option('all','全部片段',current.run_scope)}${option('current','重跑当前片段',current.run_scope)}</select></label><button class="primary" data-action="generate">生成</button></div>
     </div>`);
@@ -219,8 +239,48 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
    const tag=referenceSlots(project,seg()).find(x=>x.asset_id===id)?.tag;if(!tag)return;
    mentions.insert(tag);
  }
+ function kindOf(file){
+   const name=file.name.toLowerCase();
+   if(file.type.startsWith('image/')||/\.(png|jpe?g|webp|bmp)$/.test(name))return 'image';
+   if(file.type.startsWith('video/')||/\.(mp4|mov|mkv|webm|avi)$/.test(name))return 'video';
+   if(file.type.startsWith('audio/')||/\.(wav|mp3|flac|m4a|aac|ogg|opus)$/.test(name))return 'audio';
+   throw Error('暂不支持此素材格式');
+ }
+ function comboList(info,node,name){
+   const spec=info?.[node]?.input?.required?.[name]||info?.[node]?.input?.optional?.[name];
+   const values=spec?.[0]==='COMBO'?spec[1]?.options:spec?.[0];
+   return Array.isArray(values)?values.filter(x=>typeof x==='string'&&x):[];
+ }
+ function readView(url,kind){
+   const empty={width:0,height:0,duration:0,has_audio:kind==='audio'};
+   return new Promise(resolve=>{
+     const timer=setTimeout(()=>resolve(empty),1500);
+     const finish=value=>{clearTimeout(timer);resolve(value);};
+     if(kind==='image'){
+       const img=new Image();
+       img.onload=()=>finish({width:img.naturalWidth||0,height:img.naturalHeight||0,duration:0,has_audio:false});
+       img.onerror=()=>finish(empty);
+       img.src=url;
+       return;
+     }
+     const el=document.createElement(kind==='video'?'video':'audio');
+     el.preload='metadata';
+     el.onloadedmetadata=()=>finish({width:el.videoWidth||0,height:el.videoHeight||0,duration:Number.isFinite(el.duration)?el.duration:0,has_audio:kind==='audio'});
+     el.onerror=()=>finish(empty);
+     el.src=url;
+   });
+ }
  async function upload(files){
-   for(let i=0;i<files.length;i++){message('上传素材 '+(i+1)+'/'+files.length+'…');const data=new FormData();data.append('file',files[i]);const a=await request('/upload',{method:'POST',body:data});project.assets.push(a);save();render();}
+   for(let i=0;i<files.length;i++){
+     const file=files[i];const kind=kindOf(file);
+     message('上传素材 '+(i+1)+'/'+files.length+'…');
+     const data=new FormData();data.append('image',file,file.name);data.append('type','input');data.append('subfolder','h3_workbench/'+project.id);data.append('overwrite','false');
+     const saved=await request('/upload/image',{method:'POST',body:data});
+     const filePath=[saved.subfolder,saved.name].filter(Boolean).join('/');
+     const asset={id:uid(),name:file.name,file:filePath,kind,duration:0,width:0,height:0,has_audio:kind==='audio'};
+     project.assets.push(asset);save();render();
+     readView(viewURL(filePath),kind).then(meta=>{if(disposed)return;const item=project.assets.find(a=>a.id===asset.id);if(!item)return;Object.assign(item,meta);save();render();}).catch(()=>{});
+   }
    message('素材已进入素材库；点击或拖到片段进行分配。');render();
  }
  async function action(name,id,index){
@@ -239,20 +299,15 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
        if(project.audio.master===id)project.audio.master='';save();render();
      }
      if(name==='upload'||name==='import'){
-       const picker=document.createElement('input');picker.type='file';picker.multiple=name==='upload';picker.accept=name==='import'?'.zip':'image/*,video/*,audio/*';
-       picker.addEventListener('change',async()=>{try{if(name==='upload')await upload([...picker.files]);else{const form=new FormData();form.append('file',picker.files[0]);project=viewProject(await request('/project/import',{method:'POST',body:form}));lastReport=null;optimizedPrompts.clear();optimizedOpen.clear();selected=0;save();message('项目已导入');render();}}catch(e){message(e.message,true);}});picker.click();
+       const picker=document.createElement('input');picker.type='file';picker.multiple=name==='upload';picker.accept=name==='import'?'application/json,.json':'image/*,video/*,audio/*';
+       picker.addEventListener('change',async()=>{try{if(name==='upload')await upload([...picker.files]);else{project=viewProject(JSON.parse(await picker.files[0].text()));lastReport=null;optimizedPrompts.clear();optimizedOpen.clear();selected=0;save();message('项目已导入');render();}}catch(e){message(e.message,true);}});picker.click();
      }
      if(name==='export'){
-       const response=await request('/project/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(project)},true);const blob=await response.blob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='h3-project.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-     }
-     if(name==='cache-info'){const data=await request('/cache/info?'+new URLSearchParams({project_id:project.id}));message('本项目缓存 '+(data.bytes/1024**3).toFixed(2)+' GB，'+data.files+' 个文件。\n'+data.path);}
-     if(name==='cache-clear'){
-       if(!confirm('清理本项目的恢复缓存？已导出的成片和素材保留，之后重跑需要重新生成前置状态。'))return;
-       await request('/cache/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project_id:project.id})});message('本项目恢复缓存已清理。');
+       const blob=new Blob([JSON.stringify(project,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='h3-project.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
      }
      if(name==='generate'){
        validate();
-       save();flush();if(!connected('r2v_groups')){const result=await request('/preflight',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(project)});let dependency='';if(st().run_scope==='current'){const prior=[];let n=selected;while(n>0&&project.segments[n].context){prior.unshift(n);n--;}dependency=' 需要时补跑前置段：'+(prior.join('、')||'无')+'；后续失效：'+(result.affected.slice(1).join('、')||'无')+'。';}message('预检通过：'+result.frames+' 帧。'+dependency);}
+       save();flush();
        if(st().run_scope==='all')st().new_run=uid();st().force_rerun=st().run_scope==='current';save();flush();await queue();message('已加入 ComfyUI 队列');
      }
    }catch(e){message(e.message,true);}
@@ -264,15 +319,58 @@ export function createEditor({root,initial,persist,queue,request,viewURL,resize,
  const mentionItems=()=>referenceSlots(project,seg()).map(slot=>{const a=asset(slot.asset_id);return {...slot,label:localLabel(a),url:viewURL(a.file)};});
  promptEditor=attachPrompt({root,items:mentionItems,changed:storePrompt});
  mentions=attachMentions({root,items:mentionItems,prompt:promptEditor});
- request('/models').then(x=>{if(disposed)return;upscalers=x.latent_upscalers||[];upscalerInfo=x.upscaler_info||{};samplers=x.samplers||[];schedulers=x.schedulers||[];render();}).catch(e=>{if(!disposed)message(e.message,true);});
+ // RH supplies the filename list through the native loader. Architecture is
+ // advisory; the worker always checks the actual weights before sampling.
+ async function readLiftMetadata(attempt=0){
+   if(disposed||!globalThis.crypto?.subtle)return;
+   const nodes=await request('/object_info/H3DirectorWorkbench').catch(()=>null);
+   if(disposed)return;
+   const catalog=nodes?.H3DirectorWorkbench?.input?.required?.project_data?.[1]?.h3_lifts;
+   if(!catalog)return;
+   if(catalog.pending&&attempt<5){
+     liftTimer=setTimeout(()=>readLiftMetadata(attempt+1).catch(()=>{}),250*2**attempt);
+   }
+   if(!catalog.models||!Object.keys(catalog.models).length)return;
+   const encoder=new TextEncoder();
+   const info=Object.create(null);
+   await Promise.all(upscalers.map(async name=>{
+     const data=encoder.encode(name.replaceAll('\\','/'));
+     const digest=await globalThis.crypto.subtle.digest('SHA-256',data);
+     const key=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('');
+     const value=catalog.models[key];
+     if(value&&['2D','3D','不兼容'].includes(value.architecture))info[name]=value;
+   }));
+   if(disposed)return;
+   upscalerInfo=info;
+   render();
+ }
+ const modelsReady=Promise.all([
+   request('/object_info/KSampler').catch(()=>({})),
+   request('/object_info/LatentUpscaleModelLoader').catch(()=>({})),
+ ]).then(([ksampler,lifter])=>{
+   if(disposed)return;
+   const samplerList=comboList(ksampler,'KSampler','sampler_name');
+   const schedulerList=comboList(ksampler,'KSampler','scheduler');
+   const upscalerList=comboList(lifter,'LatentUpscaleModelLoader','model_name');
+   if(samplerList.length)samplers=samplerList;
+   if(schedulerList.length)schedulers=schedulerList;
+   if(upscalerList.length)upscalers=upscalerList;
+   render();
+   if(upscalers.length)return readLiftMetadata();
+ }).catch(()=>{});
  const timelineObserver=typeof window.ResizeObserver==='function'?new window.ResizeObserver(()=>{if(!disposed)drawTimeline();}):null;
  timelineObserver?.observe(root);
  render();save();flush();
- return {setProject(value){dragCleanup?.();clearTimeout(saveTimer);if(value.id!==project.id){lastReport=null;optimizedPrompts.clear();optimizedOpen.clear();}project=viewProject(value);selected=Math.min(value.ui?.selected||0,value.segments.length-1);unit=value.ui?.unit||unit;view=value.ui?.view||view;zoom=timelineZoom(value.ui?.timeline_zoom);render();save();flush();},
-         flush,validate,destroy(){flush();disposed=true;clearTimeout(saveTimer);timelineObserver?.disconnect();dragCleanup?.();dnd.destroy();mentions.destroy();promptEditor.destroy();for(const [type,fn,capture]of listeners)root.removeEventListener(type,fn,capture);root.querySelectorAll('video,audio').forEach(el=>el.pause());},
+ return {modelsReady,setProject(value){dragCleanup?.();clearTimeout(saveTimer);if(value.id!==project.id){lastReport=null;optimizedPrompts.clear();optimizedOpen.clear();}project=viewProject(value);selected=Math.min(value.ui?.selected||0,value.segments.length-1);unit=value.ui?.unit||unit;view=value.ui?.view||view;zoom=timelineZoom(value.ui?.timeline_zoom);render();save();flush();},
+         flush,validate,destroy(){flush();disposed=true;clearTimeout(liftTimer);clearTimeout(saveTimer);timelineObserver?.disconnect();dragCleanup?.();dnd.destroy();mentions.destroy();promptEditor.destroy();for(const [type,fn,capture]of listeners)root.removeEventListener(type,fn,capture);root.querySelectorAll('video,audio').forEach(el=>el.pause());},
          refresh:render,getProject:()=>clone(project),message,
          optimization(report){if(storeOptimized(report))render();},
-         result(output){const report=output.h3_workbench?.[0];if(report){if(report.project_id&&report.project_id!==project.id)return;lastReport=report;project.settings.seed=report.seed;save();message(report.output_scope==='current'?'当前片段 '+report.output_segment+' 音画已输出 · '+report.frames+' 帧，请在下游保存视频':report.complete?'生成完成 · '+report.frames+' 帧，请在下游保存视频':'当前片段完成；后续需补跑。');}
+         result(output){const report=output.h3_workbench?.[0];if(report){if(report.project_id&&report.project_id!==project.id)return;lastReport=report;
+           const effective=report.effective;
+           if(effective?.upscaler&&effective.upscaler_architecture){
+             upscalerInfo[effective.upscaler]={architecture:effective.upscaler_architecture,sharpness:effective.upscaler_sharpness!=null};
+           }
+           project.settings.seed=report.seed;save();message(report.output_scope==='current'?'当前片段 '+report.output_segment+' 音画已输出 · '+report.frames+' 帧，请在下游保存视频':report.complete?'生成完成 · '+report.frames+' 帧，请在下游保存视频':'当前片段完成；后续需补跑。');}
            if(report)storeOptimized(report);
            render();},
         };

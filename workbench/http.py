@@ -1,52 +1,27 @@
-"""Namespaced local media, preflight and portable-project endpoints."""
+"""Archive helpers and asynchronous RH node metadata. No custom HTTP routes."""
 from __future__ import annotations
 import asyncio
+import hashlib
 import io
+import logging
+import time
 import json
-import mimetypes
 import re
 import uuid
 import zipfile
-import shutil
 from pathlib import Path,PurePosixPath
-from aiohttp import web
 import folder_paths
-import comfy.samplers
-from server import PromptServer
-from .project import normalize,compile_project,affected_segments,validate_audio_source
+from .project import normalize
 
-PREFIX='/h3_workbench'
 MAX_UPLOAD=512*1024*1024
-EXTENSIONS={'.png': 'image','.jpg':'image','.jpeg':'image','.webp':'image','.bmp':'image',
-            '.mp4':'video','.mov':'video','.mkv':'video','.webm':'video','.avi':'video',
-            '.wav':'audio','.mp3':'audio','.flac':'audio','.m4a':'audio','.aac':'audio','.ogg':'audio','.opus':'audio'}
-_registered=False
 
 def _input_root():
     p=Path(folder_paths.get_input_directory()).resolve()/'h3_workbench';p.mkdir(parents=True,exist_ok=True);return p
-
-def cache_root(project_id):
-    if not re.fullmatch(r'[A-Za-z0-9_-]{1,96}',str(project_id)):raise ValueError('项目 ID 无效')
-    parent=Path(folder_paths.get_output_directory()).resolve()/'h3_workbench'
-    target=(parent/str(project_id)/'cache').resolve();target.relative_to(parent.resolve())
-    return target
 
 def safe_name(value):
     value=Path(str(value).replace('\\','/')).name
     value=re.sub(r'[<>:"/\\|?*\x00-\x1f]','_',value).strip(' .')
     return value[:160] or 'asset'
-
-def _info(path,kind):
-    from .media import timeline
-    data=timeline._media_info(path)
-    relative=str(path.relative_to(Path(folder_paths.get_input_directory()).resolve())).replace('\\','/')
-    result={'id':uuid.uuid4().hex,'name':path.name,'file':relative,'kind':kind,
-            'duration':float(data.get('duration') or 0),'width':int(data.get('width') or 0),
-            'height':int(data.get('height') or 0),'has_audio':bool(data.get('has_audio',data.get('hasAudio',kind=='audio')))}
-    if kind=='image':
-        from PIL import Image
-        with Image.open(path) as im:result.update(width=im.width,height=im.height)
-    return result
 
 def _archive(project):
     from .media import safe_file
@@ -84,98 +59,50 @@ def upscaler_catalog(names):
     result={}
     for name in names:
         try:
-            info=inspect_checkpoint(name)
+            info=inspect_checkpoint(name, mounted_only=True)
             result[name]={k:info[k] for k in ('architecture','sharpness')}
-        except (ValueError,OSError):
+        except OSError:
+            # A mount may be unavailable until the RH worker is assigned.
+            continue
+        except ValueError:
             result[name]={'architecture':'不兼容','sharpness':False}
     return result
 
-def register_routes():
-    global _registered
-    if _registered:return
-    if PromptServer.instance is None:return
-    if 'latent_upscale_models' not in folder_paths.folder_names_and_paths:
-        folder_paths.add_model_folder_path('latent_upscale_models',str(Path(folder_paths.models_dir)/'latent_upscale_models'))
-    routes=PromptServer.instance.routes
 
-    @routes.post(PREFIX+'/upload')
-    async def upload(request):
-        path=None
+# Only the native loader supplies selectable names. Expose no extra filenames,
+# paths or weights when object_info is shared or the worker has other mounts.
+def _scan_lifts():
+    names = folder_paths.get_filename_list('latent_upscale_models')
+    return {hashlib.sha256(name.replace('\\','/').encode()).hexdigest(): info
+            for name, info in upscaler_catalog(names).items()}
+
+
+_lift_metadata = {}
+_lift_task = None
+_lift_expiry = 0.0
+
+
+async def _refresh_lifts():
+    from .rh_platform import run_nfs_io
+    global _lift_metadata, _lift_expiry
+    try:
+        _lift_metadata = await run_nfs_io(_scan_lifts, timeout=30)
+        _lift_expiry = time.monotonic() + 60
+    except Exception as exc:
+        # Node registration and workflow execution must not depend on the catalog.
+        logging.debug('RH SelfLift catalog unavailable (%s)', type(exc).__name__)
+        _lift_metadata = {}
+        _lift_expiry = time.monotonic() + 10
+
+
+def lift_metadata():
+    """Never scan model folders synchronously during INPUT_TYPES / validation."""
+    global _lift_task
+    if time.monotonic() >= _lift_expiry and (_lift_task is None or _lift_task.done()):
         try:
-            multipart=await request.multipart();part=await multipart.next()
-            if part is None or not part.filename:raise ValueError('没有文件')
-            name=safe_name(part.filename);kind=EXTENSIONS.get(Path(name).suffix.lower())
-            if kind is None:raise ValueError('暂不支持此素材格式')
-            root=_input_root()/uuid.uuid4().hex;root.mkdir();path=root/name;total=0
-            with path.open('wb') as output:
-                while chunk:=await part.read_chunk(1024*1024):
-                    total+=len(chunk)
-                    if total>MAX_UPLOAD:raise ValueError('素材超过 512MB')
-                    output.write(chunk)
-            asset=await asyncio.to_thread(_info,path,kind)
-            return web.json_response(asset)
-        except Exception as error:
-            if path is not None:path.unlink(missing_ok=True)
-            return web.json_response({'error':str(error)},status=400)
-
-    @routes.post(PREFIX+'/preflight')
-    async def preflight(request):
-        try:
-            from .media import safe_file
-            plan=compile_project(await request.json())
-            validate_audio_source(plan['project'])
-            for a in plan['project']['assets']:
-                if not safe_file(a['file']).is_file():raise ValueError('缺少素材：'+a.get('name',a['file']))
-            st=plan['project']['settings'];selected=next((s['index'] for s in plan['segments'] if s['id']==st['selected_segment']),0)
-            return web.json_response({'frames':plan['frames'],'seconds':plan['frames']/24,'segments':plan['segments'],
-                                      'affected':[i+1 for i in affected_segments(plan,selected)]})
-        except Exception as e:return web.json_response({'error':str(e)},status=400)
-
-    @routes.post(PREFIX+'/project/export')
-    async def export_project(request):
-        try:
-            payload=await asyncio.to_thread(_archive,await request.json())
-            return web.Response(body=payload,content_type='application/zip',headers={'Content-Disposition':'attachment; filename="h3-project.zip"'})
-        except Exception as e:return web.json_response({'error':str(e)},status=400)
-
-    @routes.post(PREFIX+'/project/import')
-    async def import_project(request):
-        try:
-            multipart=await request.multipart();part=await multipart.next()
-            if part is None:raise ValueError('没有项目包')
-            payload=bytearray()
-            while chunk:=await part.read_chunk(1024*1024):
-                payload.extend(chunk)
-                if len(payload)>MAX_UPLOAD:raise ValueError('项目包超过 512MB')
-            return web.json_response(await asyncio.to_thread(_import_archive,bytes(payload)))
-        except Exception as e:return web.json_response({'error':str(e)},status=400)
-
-    @routes.get(PREFIX+'/models')
-    async def models(request):
-        names=folder_paths.get_filename_list('latent_upscale_models')
-        return web.json_response({
-            'latent_upscalers':names,
-            'upscaler_info':await asyncio.to_thread(upscaler_catalog,names),
-            'samplers':list(comfy.samplers.SAMPLER_NAMES),
-            'schedulers':list(comfy.samplers.SCHEDULER_NAMES),
-        })
-
-    @routes.get(PREFIX+'/cache/info')
-    async def cache_info(request):
-        try:
-            path=cache_root(request.query.get('project_id',''));files=[p for p in path.rglob('*') if p.is_file()] if path.exists() else []
-            return web.json_response({'files':len(files),'bytes':sum(p.stat().st_size for p in files),'path':str(path)})
-        except Exception as e:return web.json_response({'error':str(e)},status=400)
-
-    @routes.post(PREFIX+'/cache/clear')
-    async def cache_clear(request):
-        try:
-            queue=getattr(PromptServer.instance,'prompt_queue',None)
-            if queue is not None and queue.get_current_queue()[0]:return web.json_response({'error':'生成期间不清理缓存，请等待当前任务完成'},status=409)
-            path=cache_root((await request.json()).get('project_id',''))
-            if path.exists():
-                # Resolved absolute target checked by cache_root before recursive deletion.
-                await asyncio.to_thread(shutil.rmtree,path)
-            return web.json_response({'cleared':True})
-        except Exception as e:return web.json_response({'error':str(e)},status=400)
-    _registered=True
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            pass  # A synchronous worker has no web event loop.
+        else:
+            _lift_task = loop.create_task(_refresh_lifts())
+    return {'models': _lift_metadata, 'pending': _lift_task is not None and not _lift_task.done()}

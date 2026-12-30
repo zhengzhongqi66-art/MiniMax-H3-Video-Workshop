@@ -3,8 +3,12 @@ from __future__ import annotations
 import json
 import os
 import pickle
+import shutil
 from pathlib import Path
 import uuid
+
+MAX_CACHE_DIRS = 48
+MAX_CACHE_BYTES = 8 * 1024 ** 3
 
 def atomic_json(path, value):
     path=Path(path);path.parent.mkdir(parents=True,exist_ok=True)
@@ -58,7 +62,26 @@ class SegmentCache:
         try:
             torch.save(to_storage(state),tmp);os.replace(tmp,directory/'state.pt')
             atomic_json(directory/'complete.json',{'version':1,'key':key,**meta})
+            self._prune(directory)
         finally:tmp.unlink(missing_ok=True)
+
+    def _prune(self, keep):
+        dirs=[p for p in self.root.iterdir() if p.is_dir()]
+        def weight(path):
+            return sum(item.stat().st_size for item in path.rglob('*') if item.is_file())
+        ranked=sorted(dirs, key=lambda path: path.stat().st_mtime_ns)
+        total=sum(weight(path) for path in ranked)
+        keep=Path(keep).resolve()
+        for path in list(ranked):
+            if not path.exists():
+                continue
+            if len(ranked) <= MAX_CACHE_DIRS and total <= MAX_CACHE_BYTES:
+                break
+            if path.resolve()==keep:
+                continue
+            total-=weight(path)
+            shutil.rmtree(path, ignore_errors=True)
+            ranked=[item for item in ranked if item!=path]
 
     def invalidate(self,key):
         (self.directory(key)/'complete.json').unlink(missing_ok=True)

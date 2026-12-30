@@ -3,8 +3,6 @@ from __future__ import annotations
 import copy
 from contextlib import contextmanager
 from contextvars import ContextVar
-from functools import lru_cache
-import hashlib
 from pathlib import Path
 
 import folder_paths
@@ -58,19 +56,12 @@ def reference_fit(project,segment):
     finally:_image_size_map.reset(size_token);_fit_map.reset(token)
 
 def safe_file(relative):
-    # The input validator resolves and checks containment in ComfyUI input.
+    # Resolves personal input, then shared input. A miss downloads the RH upload.
     return timeline._safe_input_path(str(relative)).resolve()
-
-@lru_cache(maxsize=1024)
-def _hash_file(path,modified_ns,size):
-    h=hashlib.sha256()
-    with open(path,'rb') as stream:
-        while chunk:=stream.read(4*1024*1024):h.update(chunk)
-    return h.hexdigest()
 
 def asset_signature(asset):
     path=safe_file(asset['file']);stat=path.stat()
-    return _hash_file(str(path),stat.st_mtime_ns,stat.st_size)
+    return {'bytes':stat.st_size,'mtime_ns':stat.st_mtime_ns}
 
 def video_clip(asset,ref,start,default_duration):
     source_in=float(ref.get('source_in',0))

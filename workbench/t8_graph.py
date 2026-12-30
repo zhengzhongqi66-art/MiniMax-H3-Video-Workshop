@@ -1,6 +1,5 @@
 """Queue-only adapter: retain the canvas T8 node's configuration without running its draft."""
 import copy
-import json
 
 ENHANCER = 'MiniMaxH3PromptEnhancerT8'
 ADAPTER = 'H3WorkbenchT8DispatchConfig'
@@ -42,40 +41,34 @@ class T8DispatchConfig:
         return ({'schema_version': SCHEMA, 'inputs': inputs},)
 
 
-def adapt_prompt(payload):
-    """Replace only the submitted dependency; the saved workflow and visible nodes stay intact."""
-    graph = payload.get('prompt', {})
-    candidates = set()
-    for node_id, entry in list(graph.items()):
-        if entry.get('class_type') != 'H3DirectorWorkbench':continue
-        try:enabled = json.loads(entry['inputs']['project_data'])['settings'].get('prompt_optimization', False)
-        except (KeyError, TypeError, ValueError):continue
-        edge = entry['inputs'].get('prompt_optimizer')
-        if not isinstance(edge, list) or len(edge)!=2:continue
-        source_id = str(edge[0]);source = graph.get(source_id, {})
-        if source.get('class_type') != ENHANCER:continue
-        candidates.add(source_id)
-        if not enabled:
-            del entry['inputs']['prompt_optimizer']
+def _linked(value):
+    return isinstance(value, list) and len(value) == 2 and isinstance(value[1], int)
+
+
+def resolve_optimizer_config(prompt, unique_id):
+    """Read T8 widget values from the submitted graph. Do not rewrite other nodes."""
+    from .prompt_optimizer import OptimizationError
+    if not isinstance(prompt, dict):
+        raise OptimizationError('缺少工作流快照，无法读取 T8 设置。')
+    entry = prompt.get(str(unique_id)) or {}
+    edge = (entry.get('inputs') or {}).get('prompt_optimizer')
+    if not _linked(edge):
+        raise OptimizationError('请连接完整 T8 提示词增强器的 enhanced_prompt 到 prompt_optimizer。')
+    source = prompt.get(str(edge[0])) or {}
+    if source.get('class_type') != ENHANCER:
+        raise OptimizationError('请连接完整 T8 提示词增强器的 enhanced_prompt 到 prompt_optimizer。')
+    if edge[1] != 0:
+        raise OptimizationError('请连接完整 T8 增强器的 enhanced_prompt 输出。')
+    values = {}
+    for name, value in (source.get('inputs') or {}).items():
+        if managed(name):
             continue
-        adapter_id = f'{node_id}:t8-dispatch'
-        while adapter_id in graph:adapter_id += '_'
-        values = {name:value for name,value in source.get('inputs', {}).items() if not managed(name)}
-        values['_h3wb_output'] = edge[1]
-        graph[adapter_id] = {'class_type': ADAPTER, 'inputs': values}
-        entry['inputs']['prompt_optimizer'] = [adapter_id, 0]
-    for source_id in candidates:
-        if source_id in {str(value) for value in payload.get('partial_execution_targets', [])}:
-            continue
-        used = any(isinstance(value, list) and len(value)==2 and str(value[0])==source_id
-                   for entry in graph.values() for value in entry.get('inputs', {}).values())
-        if not used:graph.pop(source_id, None)
-    return payload
+        if _linked(value):
+            raise OptimizationError(f'T8 的 {name} 是连线。请把该项直接写在 T8 节点上；工坊不会改写其他节点。')
+        values[name] = value
+    return {'schema_version': SCHEMA, 'inputs': values}
 
 
 def register_prompt_adapter():
-    from server import PromptServer
-    server = PromptServer.instance
-    if server is not None and hasattr(server, 'add_on_prompt_handler') and not getattr(server, '_h3wb_t8_dispatch', False):
-        server.add_on_prompt_handler(adapt_prompt)
-        server._h3wb_t8_dispatch = True
+    """Kept for older imports. Queue graphs are not rewritten."""
+    return None

@@ -8,7 +8,7 @@ import test_workbench_runtime as fixture
 import torch
 from safetensors.torch import save_file
 
-from h3_workbench_test.workbench.http import upscaler_catalog
+from h3_workbench_test.workbench import http
 from h3_workbench_test.workbench.project import default_project, normalize
 from h3_workbench_test.vendor.av_runtime.selflift_runtime import h3_upscaler as lift
 from h3_workbench_test.vendor.av_runtime.selflift_runtime import nodes as sampler
@@ -28,15 +28,26 @@ class AutoLiftTests(unittest.TestCase):
         self.two = lift.LatentResizer2D(32, 2, 2, 32, 32).eval()
         self.three = lift.LatentResizer3D(in_blocks=2, out_blocks=2, channels=32).eval()
 
-    def test_probe_does_not_use_names_or_change_model_cache(self):
+    def test_probe_uses_structure_without_loading_models(self):
         two = {f"module.upscaler.{k}": v for k, v in self.two.state_dict().items()}
         save_file(two, self.root / "3D.safetensors")
         torch.save({"model": self.three.state_dict()}, self.root / "2D.pth")
-        before = dict(lift._model_cache)
-        info = upscaler_catalog(["3D.safetensors", "2D.pth"])
+        with patch.object(lift, "_load_model", side_effect=AssertionError("probe must be metadata-only")):
+            info = http.upscaler_catalog(["3D.safetensors", "2D.pth"])
         self.assertEqual(info["3D.safetensors"], {"architecture": "2D", "sharpness": True})
         self.assertEqual(info["2D.pth"], {"architecture": "3D", "sharpness": False})
-        self.assertEqual(before, lift._model_cache)
+        self.assertFalse(hasattr(lift, "_model_cache"))
+
+    def test_unmounted_weight_is_resolved_only_for_execution(self):
+        name = "minimax_h3_latent_upscaler_2d_conv_v1_fp16.safetensors"
+        path = self.root / name
+        save_file(self.two.state_dict(), path)
+        with patch.object(lift, "_model_path", return_value=None), \
+             patch.object(lift.folder_paths, "get_full_path_or_raise", return_value=str(path)) as resolve:
+            self.assertEqual(http.upscaler_catalog([name]), {})
+            resolve.assert_not_called()
+            self.assertEqual(lift.inspect_checkpoint(name)["architecture"], "2D")
+            resolve.assert_called_once_with("latent_upscale_models", name)
 
     def test_reject_incompatible_mixed_missing_or_corrupt_models(self):
         name = "broken.safetensors"
@@ -49,7 +60,7 @@ class AutoLiftTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 lift.inspect_checkpoint(name)
         (self.root / name).write_bytes(b"bad")
-        self.assertEqual(upscaler_catalog([name])[name]["architecture"], "不兼容")
+        self.assertEqual(http.upscaler_catalog([name])[name]["architecture"], "不兼容")
 
     def test_replaced_file_does_not_reuse_old_model(self):
         name = "same.safetensors"
@@ -92,13 +103,42 @@ class AutoLiftTests(unittest.TestCase):
         name = "test-long.safetensors"
         save_file(self.two.state_dict(), self.root / name)
         x = torch.randn(1, 24, 40, 2, 3)
-        with patch.dict(lift._model_cache, clear=True):
+        with patch.object(lift, "_unload_patcher", wraps=lift._unload_patcher) as unload:
             result = lift.learned_latent_lift(x,(4,6),name,device=torch.device("cpu"),sharpness=5)
-            mean = torch.tensor(lift.LATENTS_MEAN).view(1,24,1,1,1)
-            std = torch.tensor(lift.LATENTS_STD).view(1,24,1,1,1)
-            ref = self.two._full((x-mean)/std, (4,6),5)*std+mean
-            torch.testing.assert_close(result,ref)
-            self.assertEqual(len(lift._model_cache),1)
+        mean = torch.tensor(lift.LATENTS_MEAN).view(1,24,1,1,1)
+        std = torch.tensor(lift.LATENTS_STD).view(1,24,1,1,1)
+        ref = self.two._full((x-mean)/std, (4,6),5)*std+mean
+        torch.testing.assert_close(result,ref)
+        unload.assert_called_once()
+        patcher = unload.call_args.args[0]
+        self.assertFalse(any(entry.model is patcher for entry in lift.comfy.model_management.current_loaded_models))
+
+    @torch.inference_mode()
+    def test_rh_3d_ignores_tiers_and_releases_each_call(self):
+        name = "three.safetensors"
+        save_file(self.three.state_dict(), self.root / name)
+        x = torch.randn(1, 24, 5, 2, 3)
+        def run(tier):
+            return lift.learned_latent_lift(x, (4,6), name, device=torch.device("cpu"),
+                                            temporal_split=2, sharpness=tier)
+        with patch.object(lift, "_unload_patcher", wraps=lift._unload_patcher) as unload:
+            first, second = run(1), run(6)
+        self.assertEqual(first.shape, (1, 24, 5, 4, 6))
+        torch.testing.assert_close(first, second)
+        self.assertEqual(unload.call_count, 2)
+        self.assertIsNot(unload.call_args_list[0].args[0], unload.call_args_list[1].args[0])
+
+    @torch.inference_mode()
+    def test_rh_also_unloads_when_inference_fails(self):
+        name = "two.safetensors"
+        save_file(self.two.state_dict(), self.root / name)
+        with patch.object(lift.LatentResizer2D, "forward", side_effect=RuntimeError("interrupted")), \
+             patch.object(lift, "_unload_patcher", wraps=lift._unload_patcher) as unload:
+            with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                lift.learned_latent_lift(torch.randn(1,24,4,2,3), (4,6), name, device=torch.device("cpu"))
+        unload.assert_called_once()
+        patcher = unload.call_args.args[0]
+        self.assertFalse(any(entry.model is patcher for entry in lift.comfy.model_management.current_loaded_models))
 
     def test_public_selflift_transition_and_tier_propagation(self):
         x = torch.randn(1,24,4,2,3)
@@ -126,8 +166,42 @@ class AutoLiftTests(unittest.TestCase):
         self.assertEqual(node.RETURN_NAMES,("video","images","audio","fps","frame_count","report"))
         self.assertEqual(set(node.INPUT_TYPES()["optional"]),
                          {"r2v_groups","selflift","sampler","sigmas","prompt_optimizer"})
-        from h3_workbench_test.workbench.t8_graph import adapt_prompt
-        graph = {"prompt":{"a":{"class_type":"H3DirectorWorkbenchAutoLift","inputs":{
-            "project_data":'{"settings":{}}',"prompt_optimizer":["b",0]}},
-            "b":{"class_type":"MiniMaxH3PromptEnhancerT8","inputs":{}}}}
-        self.assertIn("prompt_optimizer", adapt_prompt(graph)["prompt"]["a"]["inputs"])
+        self.assertFalse(hasattr(sampler, "NODE_CLASS_MAPPINGS"))
+        self.assertFalse(hasattr(sampler, "NODE_DISPLAY_NAME_MAPPINGS"))
+
+
+class RHCatalogTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from h3_workbench_test.workbench import http
+        self.catalog = http
+        patched = patch.multiple(http, _lift_metadata={}, _lift_task=None, _lift_expiry=0.0)
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    async def test_metadata_uses_one_background_scan_and_keeps_project_port_clean(self):
+        import hashlib
+        import json
+        from h3_workbench_test.workbench import rh_platform
+        node = fixture.package.NODE_CLASS_MAPPINGS["H3DirectorWorkbench"]
+        info = {"architecture": "2D", "sharpness": True}
+        async def worker(fn, timeout):
+            return fn()
+        with patch.object(rh_platform, "run_nfs_io", side_effect=worker) as io, \
+             patch.object(self.catalog.folder_paths, "get_filename_list", return_value=["folder/test"]), \
+             patch.object(self.catalog, "upscaler_catalog", return_value={"folder/test": info}):
+            spec = node.INPUT_TYPES()["required"]["project_data"][1]
+            self.assertTrue(spec["h3_lifts"]["pending"])
+            self.assertNotIn("h3_lifts", json.loads(spec["default"]))
+            node.INPUT_TYPES()
+            await self.catalog._lift_task
+            data = node.INPUT_TYPES()["required"]["project_data"][1]["h3_lifts"]
+            self.assertEqual(data, {"models": {hashlib.sha256(b"folder/test").hexdigest(): info}, "pending": False})
+            io.assert_awaited_once()
+
+    async def test_unavailable_catalog_does_not_block_registration_or_trigger_retry_loop(self):
+        from h3_workbench_test.workbench import rh_platform
+        with patch.object(rh_platform, "run_nfs_io", side_effect=TimeoutError) as io:
+            self.assertTrue(self.catalog.lift_metadata()["pending"])
+            await self.catalog._lift_task
+            self.assertEqual(self.catalog.lift_metadata(), {"models": {}, "pending": False})
+            io.assert_awaited_once()

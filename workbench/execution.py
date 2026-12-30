@@ -33,8 +33,15 @@ from . import media
 from .mux import assemble
 from .segment_runtime import SegmentMonitor,evict_dead_h3_models,prepare_preview_model
 
-CODE_SIGNATURE=hashlib.sha256(b''.join(p.read_bytes() for folder in ['workbench','vendor/av_runtime']
-        for p in sorted((Path(__file__).resolve().parents[1]/folder).rglob('*.py')))).hexdigest()
+def _code_signature():
+    root=Path(__file__).resolve().parents[1]
+    parts=[]
+    for folder in ['workbench','vendor/av_runtime']:
+        for path in sorted((root/folder).rglob('*.py')):
+            stat=path.stat()
+            parts.append(f'{path.relative_to(root)}:{stat.st_size}:{stat.st_mtime_ns}')
+    return hashlib.sha256('\n'.join(parts).encode()).hexdigest()
+CODE_SIGNATURE=_code_signature()
 
 def unpack(result):
     return result.args if hasattr(result,'args') else result
@@ -74,7 +81,8 @@ def recipe_signature(prompt,node_id):
     for n in visited.values():
         cls=nodes.NODE_CLASS_MAPPINGS.get(n.get('class_type'))
         source_path=inspect.getsourcefile(cls) if cls is not None else None
-        if source_path and Path(source_path).is_file():code_files[source_path]=hashlib.sha256(Path(source_path).read_bytes()).hexdigest()
+        if source_path and Path(source_path).is_file():
+            stat=Path(source_path).stat();code_files[source_path]=f'{stat.st_size}:{stat.st_mtime_ns}'
         for name,category in [('unet_name','diffusion_models'),('clip_name','text_encoders'),
                               ('vae_name','vae'),('lora_name','loras')]:
             filename=n.get('inputs',{}).get(name)
@@ -199,11 +207,8 @@ def continuation_source(state,context,vae,audio_vae,report):
     return state['latent']
 
 def _release_upscaler():
-    # Unload only the optional lifter, never the main MODEL or reference encoder.
-    for patcher in h3_upscaler._model_cache.values():
-        loaded=[x for x in mm.current_loaded_models if getattr(x,'model',None) is patcher]
-        for entry in loaded:
-            entry.model_unload();mm.current_loaded_models.remove(entry)
+    # The lifter is loaded and dropped inside one lift call. This only returns
+    # the caching allocator; it never keeps that model on a module global.
     mm.soft_empty_cache()
 
 def execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node_id,prompt_optimizer=None):
@@ -290,7 +295,18 @@ def _execute(model,vae,audio_vae,clip,raw,groups,pack,sampler,sigmas,prompt,node
         # Tensor-valued external groups cannot rely on filenames alone.
         def signature(value):
             if torch.is_tensor(value):
-                x=value.detach().cpu().contiguous();return {'shape':list(x.shape),'dtype':str(x.dtype),'bytes':__import__('hashlib').sha256(x.numpy().tobytes()).hexdigest()}
+                x=value.detach()
+                numel=int(x.numel())
+                step=max(1, numel//64)
+                sample=[]
+                for linear in range(0, numel, step):
+                    if len(sample)>=64:break
+                    rest=linear
+                    index=[]
+                    for size in reversed(x.shape):
+                        index.append(int(rest%size));rest//=size
+                    sample.append(round(float(x[tuple(reversed(index))]),5))
+                return {'shape':list(x.shape),'dtype':str(x.dtype),'numel':numel,'sample':sample}
             if isinstance(value,dict):return {str(k):signature(v) for k,v in value.items()}
             if isinstance(value,(list,tuple)):return [signature(v) for v in value]
             return value

@@ -14,6 +14,7 @@ import torch
 import folder_paths
 from comfy.nested_tensor import NestedTensor
 from comfy_api.latest import io
+from .internal_schema import hidden_schema
 from comfy_execution.graph_utils import GraphBuilder
 from comfy_extras.nodes_audio import AudioConcat
 
@@ -508,8 +509,8 @@ class MiniMaxH3FiniteSegmentExpansion(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteSegmentExpansion",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteSegmentExpansion",
             is_deprecated=True,
             display_name="MiniMax H3 Finite Segment Expansion",
             category="MiniMax H3/Long Video",
@@ -558,8 +559,8 @@ class MiniMaxH3FiniteLatentContinuation(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteLatentContinuation",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteLatentContinuation",
             display_name="MiniMax H3 Finite Latent Continuation (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -632,8 +633,8 @@ class MiniMaxH3LockedAudioSlice(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3LockedAudioSlice",
+        return hidden_schema(
+            runtime_name="MiniMaxH3LockedAudioSlice",
             display_name="MiniMax H3 Locked Audio Slice (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -651,8 +652,8 @@ class MiniMaxH3SilentAudioSlice(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3SilentAudioSlice",
+        return hidden_schema(
+            runtime_name="MiniMaxH3SilentAudioSlice",
             display_name="MiniMax H3 Silent Audio Slice (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -670,8 +671,8 @@ class MiniMaxH3LockAudioLatent(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3LockAudioLatent",
+        return hidden_schema(
+            runtime_name="MiniMaxH3LockAudioLatent",
             display_name="MiniMax H3 Lock Audio Latent (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -728,8 +729,8 @@ class MiniMaxH3LockedAudioMaster(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3LockedAudioMaster",
+        return hidden_schema(
+            runtime_name="MiniMaxH3LockedAudioMaster",
             display_name="MiniMax H3 Locked Audio Master (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -761,8 +762,8 @@ class MiniMaxH3SilentAudioMaster(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3SilentAudioMaster",
+        return hidden_schema(
+            runtime_name="MiniMaxH3SilentAudioMaster",
             display_name="MiniMax H3 Silent Audio Master (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -788,8 +789,8 @@ class MiniMaxH3FiniteSegmentFinalize(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteSegmentFinalize",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteSegmentFinalize",
             display_name="MiniMax H3 Finite Segment Finalize (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -857,8 +858,8 @@ class MiniMaxH3FiniteAudioTrimTail(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteAudioTrimTail",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteAudioTrimTail",
             display_name="MiniMax H3 Finite Audio Tail Trim (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -888,8 +889,8 @@ class MiniMaxH3FiniteOutputTrim(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteOutputTrim",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteOutputTrim",
             display_name="MiniMax H3 Finite Output Trim (Internal)",
             category="MiniMax H3/Internal",
             is_dev_only=True,
@@ -929,8 +930,8 @@ class MiniMaxH3FiniteLoopInitialize(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteLoopInitialize",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteLoopInitialize",
             display_name="MiniMax H3 Initialize Segment Loop",
             category="MiniMax H3/Long Video/Loop",
             description=(
@@ -963,8 +964,8 @@ class MiniMaxH3FiniteLoopSegment(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteLoopSegment",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteLoopSegment",
             display_name="MiniMax H3 Select Loop Segment",
             category="MiniMax H3/Long Video/Loop",
             description=(
@@ -1009,8 +1010,8 @@ class MiniMaxH3FiniteLoopPrepare(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteLoopPrepare",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteLoopPrepare",
             display_name="MiniMax H3 Prepare Loop Segment",
             category="MiniMax H3/Long Video/Loop",
             description=(
@@ -1110,8 +1111,8 @@ class MiniMaxH3FiniteLoopAccumulate(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteLoopAccumulate",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteLoopAccumulate",
             display_name="MiniMax H3 Accumulate Loop Segment",
             category="MiniMax H3/Long Video/Loop",
             description=(
@@ -1197,8 +1198,8 @@ class MiniMaxH3FiniteLoopOutput(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteLoopOutput",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteLoopOutput",
             display_name="MiniMax H3 Finish Segment Loop",
             category="MiniMax H3/Long Video/Loop",
             description=(
@@ -1260,8 +1261,8 @@ class MiniMaxH3FiniteSegmentSampler(io.ComfyNode):
 
     @classmethod
     def define_schema(cls):
-        return io.Schema(
-            node_id="MiniMaxH3FiniteSegmentSampler",
+        return hidden_schema(
+            runtime_name="MiniMaxH3FiniteSegmentSampler",
             display_name="MiniMax H3 Finite Segment Sampler",
             category="MiniMax H3/Long Video",
             description=(

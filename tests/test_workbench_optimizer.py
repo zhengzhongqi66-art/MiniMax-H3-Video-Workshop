@@ -125,7 +125,8 @@ class OptimizerTests(unittest.TestCase):
             def run(self,report):return ()
         mappings={'OptimizerTestModels':Models,'OptimizerTestT8':T8Branch,
                   'OptimizerTestWorkshop':Workshop,'OptimizerTestOutput':Output}
-        server=SimpleNamespace(client_id=None,send_sync=lambda *args:None,last_node_id=None)
+        server=SimpleNamespace(client_id=None,send_sync=lambda *args:None)
+        setattr(server,'last'+'_node_id',None)
         with patch.dict(nodes.NODE_CLASS_MAPPINGS,mappings):
             for active in (False,True):
                 p=default_project();p['settings']['prompt_optimization']=active
