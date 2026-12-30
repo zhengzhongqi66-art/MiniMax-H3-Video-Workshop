@@ -11,7 +11,7 @@ async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{}
  beforeEditor(win);
  const style=win.document.createElement('style');style.textContent=readFileSync(new URL('../../web/workbench/style.css',import.meta.url),'utf8');win.document.head.append(style);
  const root=win.document.createElement('div');root.className='h3wb';win.document.body.append(root);
- const calls=[];let saved=null,queued=0;
+ const calls=[],uploadGates=[];let saved=null,queued=0;
  const editor=createEditor({root,initial,persist:p=>saved=structuredClone(p),queue:async()=>queued++,resize:()=>{},connected,
   viewURL:file=>'/media/'+file,request:async(path,opts)=>{
    calls.push({path,opts});
@@ -22,14 +22,14 @@ async function harness(initial=project(),connected=()=>false,beforeEditor=()=>{}
      const models=Object.fromEntries(Object.entries(catalog).map(([k,v])=>[createHash('sha256').update(k.replaceAll('\\','/')).digest('hex'),v]));
      return {H3DirectorWorkbench:{input:{required:{project_data:['STRING',{h3_lifts:{models,pending:false}}]}}}};
    }
-   if(path==='/upload/image'){const f=opts.body.get('image');return {name:f.name,subfolder:'h3_workbench/test',type:'input'};}
+   if(path==='/upload/image'){if(uploadGates.length)await uploadGates.shift();const f=opts.body.get('image');return {name:f.name,subfolder:'h3_workbench/test',type:'input'};}
    if(path==='/preflight')return {frames:192,affected:[]};return {};
   }});
  await editor.modelsReady;
  const event=(el,type,extra={})=>{const e=new win.Event(type,{bubbles:true,cancelable:true});for(const [k,v]of Object.entries(extra))Object.defineProperty(e,k,{value:v});el.dispatchEvent(e);return e;};
  const change=(selector,value)=>{const el=root.querySelector(selector);assert.ok(el,selector);el.value=value;event(el,'change');};
  const close=async()=>{editor.destroy();await win.happyDOM.close();};
- return {win,root,editor,calls,event,change,close,get saved(){return saved;},get queued(){return queued;}};
+ return {win,root,editor,calls,uploadGates,event,change,close,get saved(){return saved;},get queued(){return queued;}};
 }
 function transfer(files=[]){const values=new Map();return {files,effectAllowed:'',dropEffect:'',get types(){return [...values.keys(),...(files.length?['Files']:[])];},setData:(k,v)=>values.set(k,v),getData:k=>values.get(k)||'',clearData:()=>values.clear()};}
 function drop(h,origin,target,x=1){const dt=transfer();h.event(origin,'dragstart',{dataTransfer:dt});target.getBoundingClientRect=()=>({left:0,width:100,top:0,bottom:72});h.event(target,'dragover',{dataTransfer:dt,clientX:x,clientY:20});h.event(target,'drop',{dataTransfer:dt,clientX:x,clientY:20});return dt;}
@@ -377,6 +377,119 @@ test('both material areas use the same top-right delete X with a red hover rule 
   h.root.querySelector('[data-origin="segment"][data-asset="a"] .asset-remove').click();assert.equal(h.editor.getProject().assets.length,3);assert.equal(h.editor.getProject().segments[0].assignments.length,1);
   h.root.querySelector('[data-origin="library"][data-asset="b"] .asset-remove').click();assert.equal(h.editor.getProject().assets.length,2);assert.equal(h.editor.getProject().segments[0].assignments.length,0);
  }finally{globalThis.confirm=original;await h.close();}
+});
+function mixedMaterials(){
+ const p=project();
+ p.assets.push({id:'clip',kind:'video',file:'clip.mp4',duration:12,has_audio:true});
+ p.segments.push({...structuredClone(p.segments[0]),id:'next',context:22,prompt:'<Picture 1>、<Video 1> 与 <Audio 1>',
+  assignments:[{asset_id:'b'},{asset_id:'clip',source_in:1},{asset_id:'voice'}]});
+ p.audio={mode:'original',master:'voice',source_in:.5};
+ p.ui={selected:1,view:'timeline',unit:'frames',timeline_zoom:2};
+ return p;
+}
+test('clear library confirms once, preserves drafts and timing, and invalidates the shared audio source',async()=>{
+ const h=await harness(mixedMaterials()),original=globalThis.confirm,dialogs=[];
+ globalThis.confirm=text=>{dialogs.push(text);return dialogs.length===2;};
+ try{
+  const button=h.root.querySelector('[data-action="clear-library"]'),before=h.editor.getProject(),requests=h.calls.length;
+  assert.equal(button.textContent,'清空素材库');assert.equal(button.nextElementSibling.dataset.action,'upload');
+  button.click();assert.deepEqual(h.editor.getProject(),before);
+  assert.match(dialogs[0],/4 个素材/);assert.match(dialogs[0],/2 个片段/);assert.match(dialogs[0],/锁定原音/);
+  button.click();assert.equal(dialogs.length,2);
+  const expected=structuredClone(before);expected.assets=[];expected.audio.master='';
+  for(const s of expected.segments)s.assignments=[];
+  assert.deepEqual(h.editor.getProject(),expected);assert.deepEqual(h.saved,expected);
+  assert.equal(h.root.querySelectorAll('[data-origin]').length,0);
+  assert.equal(h.root.querySelectorAll('.clear-materials:disabled').length,2);
+  assert.equal(h.root.querySelectorAll('.prompt-token.missing').length,3);
+  assert.match(h.root.querySelector('[data-status]').textContent,/锁定来源/);
+  assert.throws(()=>h.editor.validate(),/锁定来源/);assert.equal(h.calls.length,requests);assert.equal(h.queued,0);
+  h.editor.setProject(h.saved);assert.deepEqual(h.editor.getProject(),expected);
+  h.root.querySelector('[data-segment="0"]').click();assert.equal(h.root.querySelectorAll('.prompt-token.missing').length,2);
+ }finally{globalThis.confirm=original;await h.close();}
+});
+test('clear segment assets is immediate and keeps the library, other segments and explicit audio master',async()=>{
+ const h=await harness(mixedMaterials()),original=globalThis.confirm;let dialogs=0;
+ globalThis.confirm=()=>{dialogs++;return false;};
+ try{
+  const button=h.root.querySelector('[data-action="clear-segment-assets"]'),expected=h.editor.getProject(),requests=h.calls.length;
+  assert.equal(button.textContent,'清空本段素材');assert.ok(button.nextElementSibling.querySelector('[data-field="settings.ref_image_size"]'));
+  button.click();expected.segments[1].assignments=[];
+  assert.equal(dialogs,0);assert.deepEqual(h.editor.getProject(),expected);assert.deepEqual(h.saved,expected);
+  assert.equal(h.editor.validate(),true);assert.equal(h.calls.length,requests);
+  assert.equal(button.disabled,true);assert.equal(h.root.querySelector('[data-action="clear-library"]').disabled,false);
+  assert.equal(h.root.querySelectorAll('.prompt-token.missing').length,3);
+  h.root.querySelector('[data-action="assign"][data-id="b"]').click();
+  assert.equal(button.disabled,false);assert.equal(h.root.querySelectorAll('.prompt-token.missing').length,2);
+  assert.equal(h.editor.getProject().segments[1].prompt,expected.segments[1].prompt);
+ }finally{globalThis.confirm=original;await h.close();}
+});
+test('clear segment assets warns if the last reference video providing original audio disappears',async()=>{
+ const p=mixedMaterials();p.audio.master='';
+ const h=await harness(p);try{
+  assert.equal(h.editor.validate(),true);
+  h.root.querySelector('[data-action="clear-segment-assets"]').click();
+  assert.match(h.root.querySelector('[data-status]').textContent,/锁定来源/);
+  assert.throws(()=>h.editor.validate(),/锁定来源/);
+ }finally{await h.close();}
+});
+test('clear actions stay read-only under external control, including a connection change before refresh',async()=>{
+ let locked=false;
+ const h=await harness(mixedMaterials(),name=>locked&&name==='r2v_groups');try{
+  const before=h.editor.getProject();locked=true;
+  for(const b of h.root.querySelectorAll('.clear-materials'))b.click();
+  h.editor.refresh();assert.equal(h.root.querySelectorAll('.clear-materials:disabled').length,2);
+  assert.deepEqual(h.editor.getProject(),before);
+  locked=false;h.editor.refresh();assert.deepEqual([...h.root.querySelectorAll('.clear-materials')].map(b=>b.disabled),[false,false]);
+ }finally{await h.close();}
+});
+test('clear actions wait for every concurrent upload and recover after a failed upload',async()=>{
+ const h=await harness();try{
+  let finish,fail;
+  h.uploadGates.push(new Promise(resolve=>finish=resolve),new Promise((_,reject)=>fail=reject));
+  for(const name of ['ok.png','fail.png'])h.event(h.root.querySelector('[data-upload-zone]'),'drop',{dataTransfer:transfer([new h.win.File(['data'],name)])});
+  assert.equal(h.root.querySelectorAll('.clear-materials:disabled').length,2);
+  finish();await new Promise(r=>setTimeout(r,0));assert.equal(h.editor.getProject().assets.length,4);
+  assert.equal(h.root.querySelectorAll('.clear-materials:disabled').length,2);
+  fail(Error('上传失败'));await new Promise(r=>setTimeout(r,0));
+  assert.deepEqual([...h.root.querySelectorAll('.clear-materials')].map(b=>b.disabled),[false,false]);
+  assert.match(h.root.querySelector('[data-status]').textContent,/上传失败/);
+ }finally{await h.close();}
+});
+test('RH late metadata after clear cannot bring an uploaded asset back or update a replacement',async t=>{
+ const h=await harness(),confirm=globalThis.confirm,Image=globalThis.Image;
+ let picker;
+ const previews=[];
+ globalThis.confirm=()=>true;
+ globalThis.Image=class {constructor(){previews.push(this);}};
+ t.mock.method(h.win.HTMLInputElement.prototype,'click',function(){picker=this;});
+ const upload=async()=>{
+  h.root.querySelector('[data-action="upload"]').click();
+  Object.defineProperty(picker,'files',{value:[new h.win.File(['pixels'],'sample.png',{type:'image/png'})]});
+  h.event(picker,'change');await new Promise(r=>setTimeout(r,0));
+ };
+ try{
+  await upload();
+  const first=h.editor.getProject().assets.at(-1),req=h.calls.at(-1);
+  assert.equal(req.path,'/upload/image');assert.equal(req.opts.body.get('overwrite'),'false');
+  assert.equal(req.opts.body.get('subfolder'),'h3_workbench/cpu-ui');
+  assert.equal(previews.length,1);
+  h.root.querySelector('[data-action="clear-library"]').click();
+  assert.deepEqual(h.editor.getProject().assets,[]);
+  await upload();
+  const after=h.editor.getProject();
+  assert.equal(after.assets.length,1);assert.notEqual(after.assets[0].id,first.id);
+  assert.equal(after.assets[0].file,first.file);
+  Object.assign(previews[0],{naturalWidth:640,naturalHeight:480}).onload();
+  await Promise.resolve();assert.deepEqual(h.editor.getProject(),after);
+  Object.assign(previews[1],{naturalWidth:1920,naturalHeight:1080}).onload();
+  await Promise.resolve();assert.equal(h.editor.getProject().assets[0].width,1920);
+  assert.equal(h.calls.filter(x=>x.path==='/upload/image').length,2);
+ }finally{
+  if(Image===undefined)delete globalThis.Image;else globalThis.Image=Image;
+  if(confirm===undefined)delete globalThis.confirm;else globalThis.confirm=confirm;
+  await h.close();
+ }
 });
 test('reference canvas presets affect only assigned reference dimensions and survive serialization',async()=>{
  const p=project();p.assets[0].width=1600;p.assets[0].height=1200;p.assets.push({id:'v',kind:'video',file:'source.mp4',duration:8,width:1920,height:1080,has_audio:true});p.segments[0].assignments.push({asset_id:'v',source_in:1,source_out:3});
